@@ -5,6 +5,18 @@ import { Attention, Crayon, Envoyer, Film, Lecture, Poubelle, Relancer, Retour }
 import Lecteur from '../composants/Lecteur';
 import { abonner, ajouterFichiers, listeEnvois, quandRushEnvoye, reessayer, retirer, retirerTermines, type Envoi } from '../envois';
 import { ETAPES, duree, taille, tempsRestant } from '../format';
+import { estVideo } from '../local/analyse';
+import {
+	abonnerPreparations,
+	envoyerComplet,
+	listePreparations,
+	masquerTerminees,
+	preparerFichiers,
+	quandPreparationFinie,
+	reessayerPreparation,
+	retirerPreparation,
+	type Preparation
+} from '../local/file';
 import { aller } from '../navigation';
 
 export default function PageProjet({ id }: { id: string }) {
@@ -19,6 +31,8 @@ export default function PageProjet({ id }: { id: string }) {
 	const choix = useRef<HTMLInputElement>(null);
 
 	const envois = useSyncExternalStore(abonner, listeEnvois).filter((e) => e.projetId === id);
+	const preps = useSyncExternalStore(abonnerPreparations, listePreparations).filter((p) => p.projetId === id);
+	const dossierPossible = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
 	const charger = useCallback(async () => {
 		try {
@@ -33,7 +47,12 @@ export default function PageProjet({ id }: { id: string }) {
 
 	useEffect(() => {
 		void charger();
-		return quandRushEnvoye((p) => p === id && void charger());
+		const a = quandRushEnvoye((p) => p === id && void charger());
+		const b = quandPreparationFinie((p) => p === id && void charger());
+		return () => {
+			a();
+			b();
+		};
 	}, [charger, id]);
 
 	// Tant que des rushes sont en préparation, on rafraîchit toutes les 4 secondes.
@@ -46,9 +65,36 @@ export default function PageProjet({ id }: { id: string }) {
 
 	function ajouter(fichiers: FileList | File[] | null) {
 		if (!fichiers?.length) return;
-		const videos = Array.from(fichiers).filter((f) => f.type.startsWith('video/') || /\.(mov|mp4|m4v)$/i.test(f.name));
+		const videos = Array.from(fichiers).filter((f) => estVideo(f.name, f.type));
+		if (!videos.length) {
+			setErreur('Aucune vidéo trouvée dans ta sélection.');
+			return;
+		}
 		if (videos.length < fichiers.length) setErreur('Certains fichiers ne sont pas des vidéos : ils ont été ignorés.');
-		ajouterFichiers(id, videos);
+		// Un envoi complet interrompu (ancien mode) reprend tel quel ; tout le reste est préparé ici.
+		const interrompus = new Set(rushes.filter((r) => r.source === 'cloud' && r.statut === 'envoi').map((r) => `${r.nom_fichier}|${r.taille}`));
+		const aReprendre = videos.filter((f) => interrompus.has(`${f.name}|${f.size}`));
+		if (aReprendre.length) ajouterFichiers(id, aReprendre);
+		preparerFichiers(id, videos.filter((f) => !interrompus.has(`${f.name}|${f.size}`)));
+	}
+
+	// Ordinateur (Chrome, Edge) : choisir directement la carte SD ou un dossier.
+	async function ouvrirDossier() {
+		try {
+			const racine = await (window as unknown as { showDirectoryPicker: (o?: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'read' });
+			const trouves: File[] = [];
+			const parcourir = async (d: FileSystemDirectoryHandle, profondeur: number) => {
+				for await (const h of (d as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
+					if (h.kind === 'file' && estVideo(h.name)) trouves.push(await (h as FileSystemFileHandle).getFile());
+					else if (h.kind === 'directory' && profondeur < 4 && !h.name.startsWith('.')) await parcourir(h as FileSystemDirectoryHandle, profondeur + 1);
+				}
+			};
+			await parcourir(racine, 0);
+			trouves.sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name));
+			ajouter(trouves);
+		} catch (e) {
+			if ((e as Error).name !== 'AbortError') setErreur('Impossible de lire ce dossier.');
+		}
 	}
 
 	function deposer(e: DragEvent) {
@@ -87,7 +133,10 @@ export default function PageProjet({ id }: { id: string }) {
 		void charger();
 	}
 
-	const enCoursEnvoi = new Set(envois.filter((e) => e.etat !== 'fini' && e.etat !== 'erreur').map((e) => e.rushId));
+	const enCoursEnvoi = new Set([
+		...envois.filter((e) => e.etat !== 'fini' && e.etat !== 'erreur').map((e) => e.rushId),
+		...preps.filter((p) => !['fini', 'erreur', 'illisible'].includes(p.etat)).map((p) => p.rushId)
+	]);
 	const prets = rushes.filter((r) => r.statut === 'pret');
 	const dureeTotale = prets.reduce((s, r) => s + (r.metadonnees?.duree ?? 0), 0);
 
@@ -146,15 +195,46 @@ export default function PageProjet({ id }: { id: string }) {
 					}}
 				/>
 				<div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:text-left">
-					<button className="bouton-principal w-full shrink-0 whitespace-nowrap sm:w-auto" onClick={() => choix.current?.click()}>
-						<Envoyer /> Ajouter des rushes
-					</button>
-					<p className="text-sm text-doux">
-						Depuis Photos ou Fichiers (ou glisse-les ici sur ordinateur). Si iOS propose « Options » en haut du sélecteur, choisis
-						« Actuel » pour garder la qualité d’origine. Garde l’app ouverte pendant l’envoi.
-					</p>
+					<div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto">
+						<button className="bouton-principal w-full whitespace-nowrap" onClick={() => choix.current?.click()}>
+							<Envoyer /> Ajouter des vidéos
+						</button>
+						{dossierPossible && (
+							<button className="bouton-secondaire w-full whitespace-nowrap" onClick={ouvrirDossier}>
+								Ouvrir la carte SD / un dossier
+							</button>
+						)}
+					</div>
+					<div className="space-y-1 text-sm text-doux">
+						<p>
+							<strong className="text-texte">Tes vidéos restent sur ton appareil.</strong> L’app en fabrique ici une petite copie pour le montage :
+							seule cette copie part sur internet, c’est beaucoup plus rapide.
+						</p>
+						<p>
+							Carte SD (appareil photo, GoPro) : choisis les vidéos dans Fichiers. iPhone : choisis-les dans Photos (si iOS propose
+							« Options », prends « Actuel »). Garde l’app ouverte pendant la préparation, et garde les vidéos sous la main pour
+							l’export final.
+						</p>
+					</div>
 				</div>
 			</section>
+
+			{/* Préparations sur l'appareil */}
+			{preps.length > 0 && (
+				<section className="mb-6 space-y-2">
+					<div className="flex items-center justify-between">
+						<h2 className="text-lg font-semibold">Préparation sur ton appareil</h2>
+						{preps.some((p) => p.etat === 'fini') && (
+							<button className="text-sm text-doux underline" onClick={masquerTerminees}>
+								Masquer les terminées
+							</button>
+						)}
+					</div>
+					{preps.map((p) => (
+						<LignePreparation key={p.idLocal} p={p} />
+					))}
+				</section>
+			)}
 
 			{/* Envois en cours */}
 			{envois.length > 0 && (
@@ -174,7 +254,7 @@ export default function PageProjet({ id }: { id: string }) {
 			)}
 
 			{/* Rushes */}
-			{rushes.length === 0 && envois.length === 0 && projet && (
+			{rushes.length === 0 && envois.length === 0 && preps.length === 0 && projet && (
 				<div className="flex flex-col items-center gap-2 py-16 text-center text-doux">
 					<Film className="size-12" />
 					<p>Aucun rush pour l’instant.</p>
@@ -195,7 +275,7 @@ export default function PageProjet({ id }: { id: string }) {
 			</div>
 
 			<p className="mt-8 text-center text-xs text-doux">
-				Chaque rush est converti en 1080p (couleurs HDR corrigées), puis l’original est effacé du serveur.
+				Les originaux restent sur ton appareil : ils serviront seulement à l’export final, en pleine qualité.
 			</p>
 
 			{ouvert && (
@@ -242,6 +322,55 @@ function Barre({ valeur, couleur = 'bg-accent' }: { valeur: number; couleur?: st
 	return (
 		<div className="h-2 overflow-hidden rounded-full bg-surface-2">
 			<div className={`h-full rounded-full transition-[width] duration-500 ${couleur}`} style={{ width: `${Math.round(valeur * 100)}%` }} />
+		</div>
+	);
+}
+
+const ETATS_PREP: Record<string, string> = {
+	attente: 'En attente',
+	lecture: 'Lecture de la vidéo…',
+	conversion: 'Petite copie',
+	images: 'Miniatures',
+	envoi: 'Envoi de la copie',
+	fini: 'Prête ✓',
+	erreur: 'Échec',
+	illisible: 'Illisible ici'
+};
+
+function LignePreparation({ p }: { p: Preparation }) {
+	const couleur = p.etat === 'erreur' || p.etat === 'illisible' ? 'bg-erreur' : p.etat === 'fini' ? 'bg-ok' : 'bg-accent';
+	const actif = ['conversion', 'images', 'envoi'].includes(p.etat);
+	return (
+		<div className="rounded-2xl bg-surface p-4">
+			<div className="mb-2 flex items-center justify-between gap-3">
+				<p className="min-w-0 truncate font-medium">{p.nom}</p>
+				<span className="shrink-0 text-sm text-doux">
+					{ETATS_PREP[p.etat]}
+					{actif && ` · ${Math.floor(p.progression * 100)} %`}
+				</span>
+			</div>
+			<Barre valeur={p.etat === 'fini' ? 1 : p.progression} couleur={couleur} />
+			<div className="mt-2 flex items-center justify-between gap-3 text-sm text-doux">
+				<span>{taille(p.taille)} sur ton appareil</span>
+				{(p.etat === 'erreur' || p.etat === 'illisible') && (
+					<span className="flex gap-3">
+						{p.etat === 'erreur' && (
+							<button className="font-semibold text-accent" onClick={() => reessayerPreparation(p.idLocal)}>
+								Réessayer
+							</button>
+						)}
+						{p.etat === 'illisible' && (
+							<button className="font-semibold text-accent" onClick={() => void envoyerComplet(p.idLocal)}>
+								Envoyer en entier
+							</button>
+						)}
+						<button className="underline" onClick={() => retirerPreparation(p.idLocal)}>
+							Retirer
+						</button>
+					</span>
+				)}
+			</div>
+			{p.message && <p className={`mt-1 text-sm ${p.etat === 'erreur' || p.etat === 'illisible' ? 'text-erreur' : 'text-doux'}`}>{p.message}</p>}
 		</div>
 	);
 }
@@ -315,7 +444,10 @@ function CarteRush({
 							</span>
 						</span>
 						{m && <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-semibold">{duree(m.duree)}</span>}
-						{m?.hdr && <span className="absolute top-2 left-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-bold tracking-wide">HDR</span>}
+						<span className="absolute top-2 left-2 flex gap-1">
+							{m?.hdr && <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-bold tracking-wide">HDR</span>}
+							{r.source === 'local' && <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold">Sur ton appareil</span>}
+						</span>
 					</>
 				)}
 			</button>
@@ -323,6 +455,23 @@ function CarteRush({
 				<p className="truncate text-sm font-medium" title={r.nom_fichier}>
 					{r.nom_fichier}
 				</p>
+				{r.statut === 'preparation_locale' && (
+					<>
+						<p className="text-xs text-doux">
+							{envoiActif ? 'Préparation sur ton appareil…' : 'Préparation interrompue : choisis à nouveau cette vidéo pour la terminer.'}
+						</p>
+						{!envoiActif && (
+							<div className="flex gap-2">
+								<button className="bouton-secondaire min-h-10 flex-1 px-3 text-sm" onClick={onReprendre}>
+									Choisir la vidéo
+								</button>
+								<button className="bouton-icone size-10" onClick={onSupprimer} aria-label="Supprimer">
+									<Poubelle className="size-5" />
+								</button>
+							</div>
+						)}
+					</>
+				)}
 				{r.statut === 'envoi' && (
 					<>
 						<Barre valeur={partEnvoyee} couleur="bg-alerte" />

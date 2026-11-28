@@ -17,7 +17,7 @@ export interface Metadonnees {
 	intervalle_vignettes?: number;
 }
 
-export type StatutRush = 'envoi' | 'en_attente' | 'traitement' | 'pret' | 'erreur';
+export type StatutRush = 'envoi' | 'en_attente' | 'traitement' | 'pret' | 'erreur' | 'preparation_locale';
 
 export interface Rush {
 	id: string;
@@ -26,6 +26,7 @@ export interface Rush {
 	taille: number;
 	derniere_modif: number | null;
 	statut: StatutRush;
+	source: 'local' | 'cloud';
 	etape: string | null;
 	progression: number;
 	message_erreur: string | null;

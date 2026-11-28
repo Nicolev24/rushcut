@@ -3,6 +3,7 @@
 // (le serveur se souvient des morceaux déjà reçus). L'écran reste allumé pendant l'envoi.
 import { appel, type Rush } from './api';
 import { jetonActuel } from './auth';
+import { garderEcranAllume } from './ecran';
 
 export type EtatEnvoi = 'attente' | 'envoi' | 'pause_reseau' | 'fini' | 'erreur';
 
@@ -103,26 +104,7 @@ export function retirer(idLocal: string) {
 	publier();
 }
 
-// ------------------------------------------------------------------ écran allumé
-
-let verrou: WakeLockSentinel | null = null;
-async function garderEcranAllume(actif: boolean) {
-	try {
-		if (actif && !verrou && 'wakeLock' in navigator && document.visibilityState === 'visible') {
-			verrou = await navigator.wakeLock.request('screen');
-			verrou.addEventListener('release', () => (verrou = null));
-		} else if (!actif && verrou) {
-			await verrou.release();
-			verrou = null;
-		}
-	} catch {
-		/* non pris en charge : tant pis */
-	}
-}
-if (typeof document !== 'undefined') {
-	document.addEventListener('visibilitychange', () => {
-		if (document.visibilityState === 'visible' && enCours) void garderEcranAllume(true);
-	});
+if (typeof window !== 'undefined') {
 	window.addEventListener('beforeunload', (ev) => {
 		if (envoisActifs()) ev.preventDefault();
 	});
@@ -230,7 +212,7 @@ async function envoyerUn(e: Envoi) {
 async function traiterFile() {
 	if (enCours) return;
 	enCours = true;
-	void garderEcranAllume(true);
+	const liberer = garderEcranAllume();
 	try {
 		for (;;) {
 			const e = envois.find((x) => x.etat === 'attente');
@@ -245,6 +227,6 @@ async function traiterFile() {
 		}
 	} finally {
 		enCours = false;
-		void garderEcranAllume(false);
+		liberer();
 	}
 }

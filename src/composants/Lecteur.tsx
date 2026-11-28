@@ -28,7 +28,7 @@ export default function Lecteur({ rush, onFermer, onSupprimer }: { rush: Rush; o
 		if (m.appareil) infos.push(['Appareil', m.appareil]);
 		infos.push(['Son', m.son ? 'Oui' : 'Pas de son']);
 	}
-	infos.push(['Taille envoyée', taille(rush.taille)]);
+	infos.push([rush.source === 'local' ? 'Fichier d’origine' : 'Taille envoyée', taille(rush.taille)]);
 
 	return (
 		<div className="fixed inset-0 z-40 flex flex-col bg-black/95 backdrop-blur" role="dialog" aria-modal="true" aria-label={rush.nom_fichier}>

@@ -24,7 +24,16 @@ iPad / iPhone / ordi (app installable)
 | Vidéos | Cloudflare R2 | 10 Go gratuits ; les originaux sont effacés dès qu'ils sont convertis |
 | Calculs vidéo | GitHub Actions + FFmpeg | Gratuit et illimité pour un dépôt public ; une machine par rush, en parallèle |
 
-### Préparation d'un rush
+### Préparation d'une vidéo (mode normal : sur l'appareil)
+L'original **ne quitte pas l'appareil** (carte SD d'appareil photo ou de GoPro, Photos de l'iPhone, dossier du PC).
+L'iPad / le PC lit la vidéo (WebCodecs, bibliothèque `mediabunny`) et fabrique lui-même :
+une petite copie 960 px 30 i/s (`proxy.mp4`, ~10 Mo/min), une miniature et la bande de vignettes,
+plus les infos (durée, orientation, cadence, HDR, date, lieu, appareil). Seuls ces petits fichiers
+sont envoyés (`src/local/`). L'export final relira les originaux sur l'appareil (phase 2).
+Sur ordinateur (Chrome, Edge), « Ouvrir la carte SD / un dossier » lit tout le dossier d'un coup
+(les fichiers GoPro `.LRV` / `.THM` sont ignorés).
+
+### Secours : envoi complet (si l'appareil ne sait pas lire la vidéo)
 1. L'app envoie le fichier en morceaux de 32 Mo (3 à la fois). Si la connexion coupe, l'envoi
    réessaie tout seul ; si l'app est fermée, re-choisir le même fichier reprend là où il s'était arrêté.
    L'écran reste allumé pendant l'envoi.

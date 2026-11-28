@@ -51,9 +51,18 @@ interface Rush {
 	cle_miniature: string | null;
 	cle_vignettes: string | null;
 	metadonnees: string | null;
+	source: string;
 	cree_le: string;
 	maj_le: string;
 }
+
+/** Fichiers qu'un appareil peut envoyer pour un rush « local ». */
+const FICHIERS_LOCAUX: Record<string, string> = {
+	'proxy.mp4': 'video/mp4',
+	'miniature.jpg': 'image/jpeg',
+	'vignettes.jpg': 'image/jpeg'
+};
+const MAX_ENVOI_DIRECT = 95 * 1024 * 1024;
 
 class ErreurHttp extends Error {
 	constructor(
@@ -202,6 +211,7 @@ async function rushPublic(env: Env, r: Rush) {
 		taille: r.taille,
 		derniere_modif: r.derniere_modif,
 		statut: r.statut,
+		source: r.source,
 		etape: r.etape,
 		progression: r.progression,
 		message_erreur: r.message_erreur,
@@ -301,13 +311,39 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 	// Démarrer (ou reprendre) l'envoi d'un rush
 	if ((p = /^\/projets\/([a-z0-9]+)\/rushes$/.exec(chemin)) && m === 'POST') {
 		const projet = await exigerProjet(env, p[1]);
-		const corps = (await req.json()) as { nom_fichier?: string; taille?: number; type_mime?: string; derniere_modif?: number };
+		const corps = (await req.json()) as {
+			nom_fichier?: string;
+			taille?: number;
+			type_mime?: string;
+			derniere_modif?: number;
+			mode?: 'local' | 'cloud';
+		};
 		const nom = (corps.nom_fichier ?? '').slice(0, 200);
 		const taille = Number(corps.taille);
 		if (!nom || !Number.isFinite(taille) || taille <= 0) throw new ErreurHttp(400, 'Fichier illisible.');
 		if (taille > TAILLE_MAX_RUSH) throw new ErreurHttp(400, 'Ce fichier est trop gros (plus de 60 Go).');
 		const typeOk = /^video\//.test(corps.type_mime ?? '') || /\.(mov|mp4|m4v|hevc|mkv)$/i.test(nom);
 		if (!typeOk) throw new ErreurHttp(400, `« ${nom} » n'est pas une vidéo.`);
+
+		if (corps.mode === 'local') {
+			// La vidéo reste sur l'appareil. Même fichier déjà ajouté ? On le reprend.
+			const deja = await env.DB.prepare(
+				"select * from rushes where projet_id = ? and nom_fichier = ? and taille = ? and source = 'local' order by cree_le desc limit 1"
+			)
+				.bind(projet.id, nom, taille)
+				.first<Rush>();
+			if (deja) return json({ rush: await rushPublic(env, deja), repris: true });
+			const id = nouvelId();
+			const t = maintenant();
+			await env.DB.prepare(
+				`insert into rushes (id, projet_id, nom_fichier, taille, type_mime, derniere_modif, statut, etape, source, cree_le, maj_le)
+				 values (?, ?, ?, ?, ?, ?, 'preparation_locale', 'locale', 'local', ?, ?)`
+			)
+				.bind(id, projet.id, nom, taille, corps.type_mime ?? null, corps.derniere_modif ?? null, t, t)
+				.run();
+			await env.DB.prepare('update projets set maj_le = ? where id = ?').bind(t, projet.id).run();
+			return json({ rush: await rushPublic(env, await lireRush(env, id)), repris: false }, 201);
+		}
 
 		// Même fichier déjà commencé ? On reprend là où on s'était arrêté.
 		const existant = await env.DB.prepare(
@@ -364,6 +400,62 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 		const maj = await lireRush(env, r.id);
 		ctx.waitUntil(lancerTraitement(env, maj, url.origin));
 		return json({ rush: await rushPublic(env, maj) });
+	}
+
+	// Petite copie fabriquée par l'appareil (rush « local »)
+	if ((p = /^\/rushes\/([a-z0-9]+)\/fichiers\/([a-z]+\.(?:mp4|jpg))(\/debut|\/fin|\/parts\/\d+)?$/.exec(chemin))) {
+		const r = await lireRush(env, p[1]);
+		const nomFichier = p[2];
+		const type = FICHIERS_LOCAUX[nomFichier];
+		if (r.source !== 'local' || !type) throw new ErreurHttp(400, 'Fichier refusé.');
+		const cle = dossierRush(r.projet_id, r.id) + nomFichier;
+		const suite = p[3] ?? '';
+		if (!suite && m === 'PUT') {
+			const longueur = Number(req.headers.get('content-length'));
+			if (!req.body || !(longueur > 0) || longueur > MAX_ENVOI_DIRECT) throw new ErreurHttp(400, 'Fichier trop gros pour un envoi direct.');
+			await env.FICHIERS.put(cle, req.body, { httpMetadata: { contentType: type } });
+			return json({ ok: true });
+		}
+		if (suite === '/debut' && m === 'POST') {
+			const envoi = await env.FICHIERS.createMultipartUpload(cle, { httpMetadata: { contentType: type } });
+			return json({ upload_id: envoi.uploadId });
+		}
+		if (suite.startsWith('/parts/') && m === 'PUT') {
+			const numero = Number(suite.slice('/parts/'.length));
+			const uploadId = url.searchParams.get('upload') ?? '';
+			const longueur = Number(req.headers.get('content-length'));
+			if (!req.body || !(numero >= 1) || !(longueur > 0) || longueur > MAX_ENVOI_DIRECT) throw new ErreurHttp(400, 'Morceau refusé.');
+			const part = await env.FICHIERS.resumeMultipartUpload(cle, uploadId).uploadPart(numero, req.body);
+			return json({ etag: part.etag });
+		}
+		if (suite === '/fin' && m === 'POST') {
+			const { upload_id, parts } = (await req.json()) as { upload_id: string; parts: { partNumber: number; etag: string }[] };
+			await env.FICHIERS.resumeMultipartUpload(cle, upload_id).complete(parts);
+			return json({ ok: true });
+		}
+	}
+
+	if ((p = /^\/rushes\/([a-z0-9]+)\/pret-local$/.exec(chemin)) && m === 'POST') {
+		const r = await lireRush(env, p[1]);
+		if (r.source !== 'local') throw new ErreurHttp(400, 'Ce rush n’est pas préparé sur l’appareil.');
+		const dossier = dossierRush(r.projet_id, r.id);
+		const cles = { proxy: `${dossier}proxy.mp4`, miniature: `${dossier}miniature.jpg`, vignettes: `${dossier}vignettes.jpg` };
+		for (const cle of Object.values(cles)) {
+			if (!(await env.FICHIERS.head(cle))) throw new ErreurHttp(409, 'La petite copie de cette vidéo n’est pas complète. Réessaie.');
+		}
+		const { metadonnees } = (await req.json()) as { metadonnees?: unknown };
+		await majRush(env, r.id, {
+			statut: 'pret',
+			etape: 'pret',
+			progression: 1,
+			message_erreur: null,
+			cle_proxy: cles.proxy,
+			cle_miniature: cles.miniature,
+			cle_vignettes: cles.vignettes,
+			metadonnees: metadonnees ? JSON.stringify(metadonnees).slice(0, 20000) : null
+		});
+		await env.DB.prepare('update projets set maj_le = ? where id = ?').bind(maintenant(), r.projet_id).run();
+		return json({ rush: await rushPublic(env, await lireRush(env, r.id)) });
 	}
 
 	if ((p = /^\/rushes\/([a-z0-9]+)\/relancer$/.exec(chemin)) && m === 'POST') {
