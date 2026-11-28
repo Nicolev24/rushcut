@@ -37,6 +37,8 @@ export interface Rush {
 	miniature: string | null;
 	proxy: string | null;
 	vignettes: string | null;
+	analyse: string | null;
+	analyse_le: string | null;
 	cree_le: string;
 	maj_le: string;
 }

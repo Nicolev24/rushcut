@@ -6,8 +6,19 @@ Usage : python transcrire.py sortie.json audio1.wav audio2.wav ...
 import json
 import os
 import sys
+import traceback
+import wave
+
+import numpy as np
 
 from faster_whisper import WhisperModel
+
+
+def lire_wav(chemin: str) -> np.ndarray:
+    """WAV 16 kHz mono 16 bits (préparé par FFmpeg) → échantillons float32, sans passer par PyAV."""
+    with wave.open(chemin, "rb") as w:
+        donnees = w.readframes(w.getnframes())
+    return np.frombuffer(donnees, dtype=np.int16).astype(np.float32) / 32768.0
 
 
 def main() -> None:
@@ -17,7 +28,7 @@ def main() -> None:
     resultats = {}
     for i, chemin in enumerate(fichiers, 1):
         try:
-            segments, info = modele.transcribe(chemin, word_timestamps=True, vad_filter=True,
+            segments, info = modele.transcribe(lire_wav(chemin), word_timestamps=True, vad_filter=True,
                                                vad_parameters={"min_silence_duration_ms": 500}, beam_size=3)
             phrases = []
             for s in segments:
@@ -30,6 +41,7 @@ def main() -> None:
             resultats[os.path.basename(chemin)] = {"langue": langue, "phrases": phrases}
         except Exception as e:  # un fichier illisible ne bloque pas les autres
             print(f"transcription impossible pour le fichier {i} : {e.__class__.__name__}")
+            traceback.print_exc(limit=4)
             resultats[os.path.basename(chemin)] = {"langue": None, "phrases": []}
         print(f"transcription {i}/{len(fichiers)}", flush=True)
     with open(sortie, "w", encoding="utf-8") as f:

@@ -154,6 +154,7 @@ async function rushPublic(env: Env, r: Rush) {
 		miniature: r.cle_miniature ? await lienSigne(secret, r.cle_miniature, duree) : null,
 		proxy: r.cle_proxy ? await lienSigne(secret, r.cle_proxy, duree) : null,
 		vignettes: r.cle_vignettes ? await lienSigne(secret, r.cle_vignettes, duree) : null,
+		analyse: (r as Rush & { cle_analyse?: string | null }).cle_analyse ? await lienSigne(secret, (r as Rush & { cle_analyse: string }).cle_analyse, duree) : null,
 		cree_le: r.cree_le,
 		maj_le: r.maj_le
 	};
