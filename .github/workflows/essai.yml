@@ -1,0 +1,38 @@
+# Essai complet sur une machine GitHub (à lancer à la main) : app en local, faux rushes avec une
+# voix de synthèse, analyse + transcription Whisper + montage, puis export. Aucune donnée réelle.
+name: Essai complet
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  essai:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: traitement/requirements.txt
+      - name: Installer les outils
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg espeak-ng fonts-dejavu-core > /dev/null
+          pip install -q -r traitement/requirements.txt
+          npm ci --no-audit --no-fund
+      - name: App en local
+        run: |
+          echo "MODE_DEV=1" > .dev.vars
+          npm run build
+          npx wrangler d1 migrations apply rushcut --local
+          (npx wrangler dev --port 8787 > wrangler.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf localhost:8787/api/sante && break; sleep 1; done
+      - name: Essai
+        env:
+          VOIX: '1'
+        run: node outils/essai-complet.mjs

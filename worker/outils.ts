@@ -97,6 +97,9 @@ export interface RevendicationsGithub {
 	workflow_ref?: string;
 }
 
+/** Workflows du dépôt qui ont le droit de parler au serveur. */
+export const WORKFLOWS_AUTORISES = ['traitement.yml', 'montage.yml', 'export.yml'];
+
 export function revendicationsValides(
 	r: RevendicationsGithub,
 	depot: string,
@@ -108,7 +111,7 @@ export function revendicationsValides(
 		r.event_name === 'workflow_dispatch' &&
 		r.ref === 'refs/heads/main' &&
 		typeof r.workflow_ref === 'string' &&
-		r.workflow_ref.startsWith(`${depot}/.github/workflows/traitement.yml@refs/heads/main`)
+		WORKFLOWS_AUTORISES.some((w) => r.workflow_ref === `${depot}/.github/workflows/${w}@refs/heads/main`)
 	);
 }
 

@@ -1,0 +1,354 @@
+// La vidéo elle-même, dessinée par Remotion à partir du fichier de montage.
+// Même code pour l'aperçu dans l'app (Player) et pour l'export final (rendu sur GitHub).
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { AbsoluteFill, Audio, OffthreadVideo, Sequence, continueRender, delayRender, interpolate, random, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import { placer, volumeMusique, enImages } from '../plan';
+import type { Clip, Effet, LigneSousTitre, Montage, Superposition, Texte, Transition } from '../schema';
+import { renduLook } from './looks';
+import { chargerPolices, famille } from './polices';
+
+export interface Media {
+	url: string;
+	/** Le fichier commence à ce temps du rush d'origine (segments découpés pour l'export). */
+	decalage?: number;
+}
+
+export interface ProprietesMontage {
+	montage: Montage;
+	/** Vidéos : par id de plan (export) ou par id de rush (aperçu). */
+	medias: Record<string, Media>;
+	/** Musiques : par id de morceau. */
+	audios: Record<string, string>;
+	/** Aperçu : décodage plus léger. */
+	apercu?: boolean;
+	[k: string]: unknown;
+}
+
+const mediaDe = (medias: Record<string, Media>, id: string, rush: string) => medias[id] ?? medias[rush];
+
+// ------------------------------------------------------------------ plan vidéo
+
+function styleEffets(effets: Effet[], frame: number, duree: number, fps: number): { transform: string; overlay: number; glitch: number } {
+	let scale = 1;
+	let tx = 0;
+	let ty = 0;
+	let overlay = 0;
+	let glitch = 0;
+	const p = duree > 0 ? Math.min(1, frame / duree) : 0;
+	for (const e of effets) {
+		const k = e.intensite;
+		switch (e.type) {
+			case 'zoom_avant':
+				scale *= 1 + 0.2 * k * p;
+				break;
+			case 'zoom_arriere':
+				scale *= 1 + 0.2 * k * (1 - p);
+				break;
+			case 'ken_burns':
+				scale *= 1.05 + 0.12 * k * p;
+				tx += -3 * k * p;
+				ty += -2 * k * p;
+				break;
+			case 'punch_in':
+				if (p > 0.45) scale *= 1 + 0.25 * k;
+				break;
+			case 'secousse': {
+				const a = 1.2 * k;
+				tx += (random(`x${frame}`) - 0.5) * a * 2;
+				ty += (random(`y${frame}`) - 0.5) * a * 2;
+				scale *= 1 + 0.03 * k;
+				break;
+			}
+			case 'flash':
+				overlay = Math.max(overlay, interpolate(frame, [0, 0.25 * fps], [0.9 * (0.5 + k / 2), 0], { extrapolateRight: 'clamp' }));
+				break;
+			case 'glitch':
+				glitch = frame < 0.35 * fps && random(`g${Math.floor(frame / 2)}`) > 0.35 ? k : 0;
+				break;
+		}
+	}
+	return { transform: `translate(${tx}%, ${ty}%) scale(${scale})`, overlay, glitch };
+}
+
+function styleTransition(t: Transition | undefined, frame: number, dureeTr: number): { style: CSSProperties; noir: number; blanc: number } {
+	if (!t || dureeTr <= 0 || frame >= dureeTr) return { style: {}, noir: 0, blanc: 0 };
+	const p = Math.max(0, frame / dureeTr);
+	switch (t.type) {
+		case 'fondu':
+			return { style: { opacity: p }, noir: 0, blanc: 0 };
+		case 'fondu_noir':
+			return { style: { opacity: p < 0.5 ? 0 : 1 }, noir: p < 0.5 ? p * 2 : (1 - p) * 2, blanc: 0 };
+		case 'glissement':
+			return { style: { transform: `translateX(${(1 - p) * 100}%)` }, noir: 0, blanc: 0 };
+		case 'zoom':
+			return { style: { opacity: Math.min(1, p * 1.5), transform: `scale(${1.35 - 0.35 * p})` }, noir: 0, blanc: 0 };
+		case 'whip':
+			return { style: { transform: `translateX(${(1 - p) * 110}%)`, filter: `blur(${(1 - p) * 18}px)` }, noir: 0, blanc: 0 };
+		case 'flash':
+			return { style: { opacity: p < 0.5 ? 0 : 1 }, noir: 0, blanc: p < 0.5 ? p * 2 : (1 - p) * 2 };
+		case 'flou':
+			return { style: { opacity: p, filter: `blur(${(1 - p) * 24}px)` }, noir: 0, blanc: 0 };
+		default:
+			return { style: {}, noir: 0, blanc: 0 };
+	}
+}
+
+function Video({
+	media,
+	entree,
+	vitesse,
+	volume,
+	cadrage,
+	apercu
+}: {
+	media: Media | undefined;
+	entree: number;
+	vitesse: number;
+	volume: number;
+	cadrage: { x: number; y: number; zoom: number };
+	apercu?: boolean;
+}) {
+	const { fps } = useVideoConfig();
+	if (!media) return <AbsoluteFill style={{ background: '#111' }} />;
+	const debutFichier = Math.max(0, entree - (media.decalage ?? 0));
+	const style: CSSProperties = {
+		width: '100%',
+		height: '100%',
+		objectFit: 'cover',
+		objectPosition: `${cadrage.x * 100}% ${cadrage.y * 100}%`,
+		transform: cadrage.zoom > 1 ? `scale(${cadrage.zoom})` : undefined,
+		transformOrigin: `${cadrage.x * 100}% ${cadrage.y * 100}%`
+	};
+	return (
+		<OffthreadVideo
+			src={media.url}
+			trimBefore={Math.round(debutFichier * fps)}
+			playbackRate={vitesse}
+			volume={volume}
+			style={style}
+			pauseWhenBuffering={!apercu}
+			toneMapped
+		/>
+	);
+}
+
+function PlanVideo({ clip, dureeImages, transitionImages, medias, lookGeneral, apercu }: {
+	clip: Clip;
+	dureeImages: number;
+	transitionImages: number;
+	medias: Record<string, Media>;
+	lookGeneral: Montage['look'];
+	apercu?: boolean;
+}) {
+	const frame = useCurrentFrame();
+	const { fps } = useVideoConfig();
+	const look = renduLook(clip.look ?? lookGeneral);
+	const eff = styleEffets(clip.effets, frame, dureeImages, fps);
+	const tr = styleTransition(clip.transition, frame, transitionImages);
+	const media = mediaDe(medias, clip.id, clip.rush_id);
+	return (
+		<AbsoluteFill style={{ overflow: 'hidden', ...tr.style }}>
+			<AbsoluteFill style={{ transform: eff.transform, filter: look.filtre }}>
+				<Video media={media} entree={clip.entree} vitesse={clip.vitesse} volume={clip.volume} cadrage={clip.cadrage} apercu={apercu} />
+				{eff.glitch > 0 && (
+					<AbsoluteFill style={{ mixBlendMode: 'screen', opacity: 0.55, transform: `translateX(${eff.glitch * 2.5}%)`, filter: 'hue-rotate(160deg) saturate(3)' }}>
+						<Video media={media} entree={clip.entree} vitesse={clip.vitesse} volume={0} cadrage={clip.cadrage} apercu={apercu} />
+					</AbsoluteFill>
+				)}
+			</AbsoluteFill>
+			{look.calque && <AbsoluteFill style={{ background: look.calque.couleur, opacity: look.calque.opacite, mixBlendMode: 'soft-light' }} />}
+			{eff.overlay > 0 && <AbsoluteFill style={{ background: '#fff', opacity: eff.overlay }} />}
+			{tr.noir > 0 && <AbsoluteFill style={{ background: '#000', opacity: tr.noir }} />}
+			{tr.blanc > 0 && <AbsoluteFill style={{ background: '#fff', opacity: tr.blanc }} />}
+		</AbsoluteFill>
+	);
+}
+
+function PlanSuperpose({ s, medias, look, apercu }: { s: Superposition; medias: Record<string, Media>; look: Montage['look']; apercu?: boolean }) {
+	const frame = useCurrentFrame();
+	const { fps } = useVideoConfig();
+	const duree = (s.sortie - s.entree) / s.vitesse;
+	const opacite = interpolate(frame, [0, 0.2 * fps, duree * fps - 0.2 * fps, duree * fps], [0, 1, 1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+	const l = renduLook(look);
+	return (
+		<AbsoluteFill style={{ opacity: opacite, filter: l.filtre }}>
+			<Video media={mediaDe(medias, s.id, s.rush_id)} entree={s.entree} vitesse={s.vitesse} volume={s.volume} cadrage={s.cadrage} apercu={apercu} />
+		</AbsoluteFill>
+	);
+}
+
+// ------------------------------------------------------------------ textes
+
+const OMBRE = '0 2px 12px rgba(0,0,0,0.55), 0 1px 2px rgba(0,0,0,0.6)';
+
+function animation(t: Texte, frame: number, fps: number, dureeImages: number): { style: CSSProperties; visible: string } {
+	const entree = Math.min(0.5 * fps, dureeImages / 3);
+	const sortie = interpolate(frame, [dureeImages - 0.35 * fps, dureeImages], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+	const p = interpolate(frame, [0, entree], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+	switch (t.animation) {
+		case 'aucune':
+			return { style: {}, visible: t.texte };
+		case 'glisse':
+			return { style: { opacity: p * sortie, transform: `translateY(${(1 - p) * 40}px)` }, visible: t.texte };
+		case 'pop': {
+			const s = spring({ frame, fps, config: { damping: 11, stiffness: 160 } });
+			return { style: { opacity: Math.min(1, s * 2) * sortie, transform: `scale(${0.6 + 0.4 * s})` }, visible: t.texte };
+		}
+		case 'zoom':
+			return { style: { opacity: p * sortie, transform: `scale(${1.25 - 0.25 * p})` }, visible: t.texte };
+		case 'machine': {
+			const n = Math.floor(interpolate(frame, [0, Math.max(1, Math.min(dureeImages * 0.6, t.texte.length * 0.05 * fps))], [0, t.texte.length], { extrapolateRight: 'clamp' }));
+			return { style: { opacity: sortie }, visible: t.texte.slice(0, n) };
+		}
+		default:
+			return { style: { opacity: p * sortie }, visible: t.texte };
+	}
+}
+
+function BlocTexte({ t, langue, largeur }: { t: Texte; langue: string; largeur: number }) {
+	const frame = useCurrentFrame();
+	const { fps } = useVideoConfig();
+	const texte = { ...t, texte: t.traductions[langue] || t.texte };
+	const a = animation(texte, frame, fps, Math.round(t.duree * fps));
+	const u = largeur / 1080; // unité relative à la largeur
+	const tailles: Record<Texte['style'], number> = { titre: 92, lieu: 44, date: 34, legende: 42, gros: 130, chapitre: 64 };
+	const police = famille(t.police ?? (t.style === 'titre' || t.style === 'gros' ? 'Montserrat' : t.style === 'chapitre' ? 'Playfair Display' : 'Inter'));
+	const taille = tailles[t.style] * t.taille * u;
+	const justif = t.position === 'haut' ? 'flex-start' : t.position === 'bas' ? 'flex-end' : 'center';
+	let contenu: ReactNode = a.visible;
+	const base: CSSProperties = { fontFamily: police, color: t.couleur, fontSize: taille, lineHeight: 1.1, textShadow: OMBRE, textAlign: 'center', maxWidth: '86%', whiteSpace: 'pre-wrap' };
+	if (t.style === 'titre' || t.style === 'gros') base.fontWeight = 900;
+	if (t.style === 'gros') base.textTransform = 'uppercase';
+	if (t.style === 'date') Object.assign(base, { letterSpacing: '0.3em', textTransform: 'uppercase', fontWeight: 600 });
+	if (t.style === 'lieu') {
+		Object.assign(base, { fontWeight: 700, textAlign: 'left', background: 'rgba(0,0,0,0.38)', padding: `${0.3 * taille}px ${0.6 * taille}px`, borderRadius: 0.35 * taille, backdropFilter: 'blur(6px)' });
+		contenu = (
+			<span style={{ display: 'inline-flex', alignItems: 'center', gap: 0.35 * taille }}>
+				<svg viewBox="0 0 24 24" width={taille * 0.9} height={taille * 0.9} fill={t.couleur}>
+					<path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" />
+				</svg>
+				{a.visible}
+			</span>
+		);
+	}
+	if (t.style === 'legende') Object.assign(base, { fontWeight: 600, background: 'rgba(0,0,0,0.5)', padding: `${0.25 * taille}px ${0.5 * taille}px`, borderRadius: 0.25 * taille });
+	if (t.style === 'chapitre') {
+		Object.assign(base, { fontWeight: 700, fontStyle: 'italic' });
+		contenu = (
+			<span style={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 * taille }}>
+				<span style={{ width: 1.2 * taille, height: Math.max(2, 0.04 * taille), background: t.couleur }} />
+				{a.visible}
+				<span style={{ width: 1.2 * taille, height: Math.max(2, 0.04 * taille), background: t.couleur }} />
+			</span>
+		);
+	}
+	return (
+		<AbsoluteFill style={{ alignItems: t.style === 'lieu' ? 'flex-start' : 'center', justifyContent: justif, padding: `${8 * u * 10}px ${6 * u * 10}px` }}>
+			<div style={{ ...base, ...a.style }}>{contenu}</div>
+		</AbsoluteFill>
+	);
+}
+
+// ------------------------------------------------------------------ sous-titres
+
+function SousTitresVue({ montage, largeur }: { montage: Montage; largeur: number }) {
+	const frame = useCurrentFrame();
+	const { fps } = useVideoConfig();
+	const st = montage.sous_titres;
+	const lignes: LigneSousTitre[] = st.pistes[st.langue] ?? st.pistes[st.langue_origine] ?? [];
+	const t = frame / fps;
+	const ligne = lignes.find((l) => t >= l.debut && t < l.fin);
+	if (!ligne) return null;
+	const s = st.style;
+	const u = largeur / 1080;
+	const police = famille(s.police);
+	const base = (s.modele === 'gros_centre' ? 76 : s.modele === 'karaoke' ? 64 : 46) * s.taille * u;
+	const contour = s.contour ? `${Math.max(2, base * 0.07)}px` : '0';
+	const style: CSSProperties = {
+		fontFamily: police,
+		fontSize: base,
+		fontWeight: s.modele === 'classique' ? 600 : 900,
+		color: s.couleur,
+		textAlign: 'center',
+		lineHeight: 1.15,
+		maxWidth: '88%',
+		WebkitTextStroke: s.modele !== 'encadre' && s.contour ? `${contour} #000` : undefined,
+		paintOrder: 'stroke fill',
+		textShadow: s.modele === 'encadre' ? undefined : OMBRE,
+		textTransform: s.modele === 'karaoke' || s.modele === 'gros_centre' ? 'uppercase' : undefined,
+		background: s.modele === 'encadre' ? 'rgba(0,0,0,0.72)' : undefined,
+		padding: s.modele === 'encadre' ? `${base * 0.2}px ${base * 0.45}px` : undefined,
+		borderRadius: s.modele === 'encadre' ? base * 0.2 : undefined
+	};
+	let contenu: ReactNode = ligne.texte;
+	if (s.modele === 'karaoke' && ligne.mots.length) {
+		contenu = ligne.mots.map((m, i) => {
+			const actif = t >= m.debut && t < (ligne.mots[i + 1]?.debut ?? ligne.fin);
+			return (
+				<span key={i} style={{ color: actif ? s.surlignage : s.couleur, display: 'inline-block', transform: actif ? 'scale(1.08)' : undefined, margin: `0 ${base * 0.12}px` }}>
+					{m.texte}
+				</span>
+			);
+		});
+	}
+	const justif = s.position === 'haut' ? 'flex-start' : s.position === 'centre' ? 'center' : 'flex-end';
+	return (
+		<AbsoluteFill style={{ alignItems: 'center', justifyContent: justif, padding: `${110 * u}px ${40 * u}px` }}>
+			<div style={style}>{contenu}</div>
+		</AbsoluteFill>
+	);
+}
+
+// ------------------------------------------------------------------ musique
+
+function PisteMusique({ m, url, parole, fps }: { m: Montage['musiques'][number]; url: string; parole: [number, number][]; fps: number }) {
+	return (
+		<Audio
+			src={url}
+			trimBefore={Math.round(m.entree * fps)}
+			volume={(f) => volumeMusique(m, parole, m.debut + f / fps)}
+		/>
+	);
+}
+
+// ------------------------------------------------------------------ composition
+
+export function MontageVideo({ montage, medias, audios, apercu }: ProprietesMontage) {
+	const { fps, width } = useVideoConfig();
+	const [attente] = useState(() => delayRender('Chargement des polices'));
+	useEffect(() => {
+		void chargerPolices().finally(() => continueRender(attente));
+	}, [attente]);
+	const places = placer(montage.clips);
+	return (
+		<AbsoluteFill style={{ background: '#000' }}>
+			{places.map((p) => {
+				const debut = enImages(p.debut, fps);
+				const duree = Math.max(1, enImages(p.debut + p.duree, fps) - debut);
+				return (
+					<Sequence key={p.clip.id} from={debut} durationInFrames={duree} premountFor={apercu ? Math.round(fps * 1.5) : 0}>
+						<PlanVideo clip={p.clip} dureeImages={duree} transitionImages={enImages(p.transition, fps)} medias={medias} lookGeneral={montage.look} apercu={apercu} />
+					</Sequence>
+				);
+			})}
+			{montage.superpositions.map((s) => (
+				<Sequence key={s.id} from={enImages(s.debut, fps)} durationInFrames={Math.max(1, enImages((s.sortie - s.entree) / s.vitesse, fps))} premountFor={apercu ? fps : 0}>
+					<PlanSuperpose s={s} medias={medias} look={montage.look} apercu={apercu} />
+				</Sequence>
+			))}
+			{montage.textes.map((t) => (
+				<Sequence key={t.id} from={enImages(t.debut, fps)} durationInFrames={Math.max(1, enImages(t.duree, fps))}>
+					<BlocTexte t={t} langue={montage.sous_titres.langue} largeur={width} />
+				</Sequence>
+			))}
+			{montage.sous_titres.actif && <SousTitresVue montage={montage} largeur={width} />}
+			{montage.musiques.map((m) =>
+				audios[m.musique_id] ? (
+					<Sequence key={m.id} from={enImages(m.debut, fps)} durationInFrames={Math.max(1, enImages(m.duree, fps))}>
+						<PisteMusique m={m} url={audios[m.musique_id]} parole={montage.parole} fps={fps} />
+					</Sequence>
+				) : null
+			)}
+		</AbsoluteFill>
+	);
+}

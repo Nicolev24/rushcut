@@ -1,0 +1,429 @@
+// Fabrication d'un montage complet à partir des rushes, de leurs analyses et du brief.
+// Fonctionne SANS IA (règles) ; si l'IA a proposé une sélection de passages (PlanIA), elle est
+// utilisée à la place du choix automatique. Fonction pure, testée dans tests/auto.test.ts.
+import type { AnalyseRush, Phrase } from './analyse';
+import { HESITATIONS, qualiteA } from './analyse';
+import { longueurPlan, type Brief } from './brief';
+import { caleSurBeat, fusionner, placer } from './plan';
+import {
+	Montage,
+	type Clip,
+	type Effet,
+	type LigneSousTitre,
+	type Texte,
+	type Transition
+} from './schema';
+
+export interface InfoRush {
+	id: string;
+	nom: string;
+	duree: number;
+	date: string | null;
+	orientation: string;
+	son: boolean;
+}
+
+export interface InfoMusique {
+	id: string;
+	nom: string;
+	duree: number;
+	bpm: number | null;
+	energie: number | null; // 0 à 1
+	ambiances: string[];
+	beats: number[];
+}
+
+export interface PassageIA {
+	rush_id: string;
+	entree: number;
+	sortie: number;
+	transition?: Transition['type'];
+	effet?: Effet['type'];
+	texte?: string;
+	style_texte?: Texte['style'];
+	raison?: string;
+}
+
+export interface PlanIA {
+	titre?: string;
+	passages: PassageIA[];
+	musique_id?: string;
+	look?: Montage['look']['preset'];
+	resume?: string;
+}
+
+export interface Entrees {
+	rushes: InfoRush[];
+	analyses: Record<string, AnalyseRush>;
+	brief: Brief;
+	musiques: InfoMusique[];
+	titreProjet: string;
+	plan?: PlanIA;
+	graine?: number;
+}
+
+export interface Resultat {
+	montage: Montage;
+	resume: string;
+	musique: InfoMusique | null;
+	alternatives: InfoMusique[];
+}
+
+interface Candidat {
+	rush: InfoRush;
+	entree: number;
+	sortie: number;
+	score: number;
+	parole: boolean;
+	lieu?: string;
+}
+
+let compteur = 0;
+const nid = (prefixe: string) => `${prefixe}${(++compteur).toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+
+function trierChrono(rushes: InfoRush[]): InfoRush[] {
+	return [...rushes].sort((a, b) => {
+		const da = a.date ? Date.parse(a.date) : NaN;
+		const db = b.date ? Date.parse(b.date) : NaN;
+		if (!Number.isNaN(da) && !Number.isNaN(db) && da !== db) return da - db;
+		return a.nom.localeCompare(b.nom, 'fr', { numeric: true });
+	});
+}
+
+/** Blocs de parole : phrases consécutives regroupées (sans couper une phrase), hésitations en bord retirées. */
+function blocsParole(phrases: Phrase[], maxDuree: number): [number, number][] {
+	const blocs: [number, number][] = [];
+	let cur: [number, number] | null = null;
+	for (const p of phrases) {
+		const mots = p.mots.filter((m) => !HESITATIONS.test(m.texte.trim()));
+		if (!mots.length && p.mots.length) continue;
+		const debut = mots.length ? mots[0].debut : p.debut;
+		const fin = mots.length ? mots[mots.length - 1].fin : p.fin;
+		if (fin - debut < 0.4) continue;
+		if (cur && debut - cur[1] < 0.8 && fin - cur[0] <= maxDuree) cur[1] = fin;
+		else {
+			if (cur) blocs.push(cur);
+			cur = [debut, fin];
+		}
+	}
+	if (cur) blocs.push(cur);
+	return blocs.map(([a, b]) => [Math.max(0, a - 0.15), b + 0.25]);
+}
+
+function candidatsDe(rush: InfoRush, a: AnalyseRush | undefined, brief: Brief): Candidat[] {
+	const L = longueurPlan(brief.rythme);
+	const out: Candidat[] = [];
+	const duree = Math.max(0, rush.duree);
+	if (duree < 0.6) return out;
+	const lieuA = (t: number) => {
+		const m = a?.moments.filter((x) => Math.abs(x.t - t) < 6 && x.lieu).sort((x, y) => Math.abs(x.t - t) - Math.abs(y.t - t))[0];
+		return m?.lieu || undefined;
+	};
+
+	// 1) Passages parlés (phrases entières)
+	const parole = brief.garder_parole && a ? blocsParole(a.phrases, Math.max(8, L.max * 2)) : [];
+	for (const [e, s] of parole) {
+		const sortie = Math.min(duree, s);
+		if (sortie - e < 0.8) continue;
+		const q = (qualiteA(a, e) + qualiteA(a, (e + sortie) / 2)) / 2;
+		out.push({ rush, entree: e, sortie, score: 0.55 + q * 0.6, parole: true, lieu: lieuA(e) });
+	}
+
+	// 2) Passages visuels : fenêtres hors parole, découpées sur les changements de plan
+	const occupe = fusionner(parole, 0.5);
+	const marge = Math.min(0.5, duree * 0.1);
+	const bornes = [marge, ...(a?.plans ?? []).filter((t) => t > marge && t < duree - 0.3), duree - Math.min(0.3, duree * 0.05)];
+	for (let i = 0; i < bornes.length - 1; i++) {
+		let t = bornes[i];
+		const fin = bornes[i + 1];
+		while (fin - t >= L.min) {
+			const longueur = Math.min(L.cible, fin - t);
+			const e = t;
+			const s = t + longueur;
+			if (!occupe.some(([x, y]) => e < y && s > x)) {
+				const q = (qualiteA(a, e + longueur * 0.25) + qualiteA(a, e + longueur * 0.75)) / 2;
+				if (q >= 0.3) out.push({ rush, entree: e, sortie: s, score: q, parole: false, lieu: lieuA(e) });
+			}
+			t += Math.max(longueur, L.cible * (brief.rythme === 'dynamique' ? 1.5 : 1.2));
+		}
+	}
+	// Rush très court : on le garde entier
+	if (!out.length && duree >= L.min) out.push({ rush, entree: Math.min(marge, duree / 4), sortie: duree - Math.min(0.2, duree / 10), score: qualiteA(a, duree / 2), parole: false, lieu: lieuA(duree / 2) });
+	return out;
+}
+
+/** Sélection sous le budget : au moins un passage par rush si possible, puis les meilleurs. */
+function selectionner(cands: Candidat[], budget: number, rushes: InfoRush[]): Candidat[] {
+	const choisis: Candidat[] = [];
+	let total = 0;
+	const prendre = (c: Candidat) => {
+		choisis.push(c);
+		total += c.sortie - c.entree;
+	};
+	const chevauche = (c: Candidat) => choisis.some((x) => x.rush.id === c.rush.id && c.entree < x.sortie && c.sortie > x.entree);
+	// un passage (le meilleur) par rush, tant que le budget le permet
+	const meilleursParRush = rushes
+		.map((r) => cands.filter((c) => c.rush.id === r.id).sort((a, b) => b.score - a.score)[0])
+		.filter(Boolean)
+		.sort((a, b) => b.score - a.score);
+	for (const c of meilleursParRush) if (total + (c.sortie - c.entree) <= budget * 1.05 && c.score >= 0.35) prendre(c);
+	// puis les meilleurs restants
+	for (const c of [...cands].sort((a, b) => b.score - a.score)) {
+		if (total >= budget) break;
+		if (choisis.includes(c) || chevauche(c) || c.score < 0.35) continue;
+		const longueur = c.sortie - c.entree;
+		if (total + longueur > budget * 1.08) {
+			if (c.parole) continue;
+			const reste = budget - total;
+			if (reste >= 0.8) prendre({ ...c, sortie: c.entree + reste });
+			continue;
+		}
+		prendre(c);
+	}
+	return choisis;
+}
+
+function choisirMusique(musiques: InfoMusique[], brief: Brief): { choix: InfoMusique | null; alternatives: InfoMusique[] } {
+	if (!brief.musique || !musiques.length) return { choix: null, alternatives: [] };
+	const voulue = brief.musique_id ? musiques.find((m) => m.id === brief.musique_id) : undefined;
+	const energieVoulue = { calme: 0.3, equilibre: 0.55, dynamique: 0.85 }[brief.rythme];
+	const style = (brief.musique_style || '').toLowerCase();
+	const note = (m: InfoMusique) => {
+		let s = 0;
+		if (m.energie !== null) s -= Math.abs(m.energie - energieVoulue) * 2;
+		if (m.ambiances.includes(brief.ambiance)) s += 1;
+		if (style && (m.nom.toLowerCase().includes(style) || m.ambiances.some((x) => style.includes(x)))) s += 1.5;
+		if (m.duree >= brief.duree_cible * 0.6) s += 0.3;
+		return s;
+	};
+	const classees = [...musiques].sort((a, b) => note(b) - note(a));
+	const choix = voulue ?? classees[0];
+	return { choix, alternatives: classees.filter((m) => m.id !== choix.id).slice(0, 3) };
+}
+
+function lignesSousTitres(
+	places: ReturnType<typeof placer>,
+	analyses: Record<string, AnalyseRush>,
+	modele: 'court' | 'long'
+): LigneSousTitre[] {
+	const maxMots = modele === 'court' ? 4 : 9;
+	const maxCar = modele === 'court' ? 24 : 42;
+	const lignes: LigneSousTitre[] = [];
+	for (const p of places) {
+		const a = analyses[p.clip.rush_id];
+		if (!a) continue;
+		const vers = (t: number) => p.debut + (t - p.clip.entree) / p.clip.vitesse;
+		const mots = a.phrases
+			.flatMap((ph) => (ph.mots.length ? ph.mots : [{ debut: ph.debut, fin: ph.fin, texte: ph.texte }]))
+			.filter((m) => m.debut >= p.clip.entree - 0.05 && m.fin <= p.clip.sortie + 0.05 && !HESITATIONS.test(m.texte.trim()));
+		let cur: { debut: number; fin: number; texte: string }[] = [];
+		const vider = () => {
+			if (!cur.length) return;
+			lignes.push({
+				id: nid('st'),
+				debut: vers(cur[0].debut),
+				fin: Math.min(vers(cur[cur.length - 1].fin) + 0.15, p.debut + p.duree),
+				texte: cur.map((m) => m.texte.trim()).join(' '),
+				mots: cur.map((m) => ({ debut: vers(m.debut), fin: vers(m.fin), texte: m.texte.trim() }))
+			});
+			cur = [];
+		};
+		for (const m of mots) {
+			const longueur = cur.map((x) => x.texte).join(' ').length + m.texte.length;
+			if (cur.length >= maxMots || longueur > maxCar || (cur.length && m.debut - cur[cur.length - 1].fin > 0.6)) vider();
+			cur.push(m);
+			if (/[.!?]$/.test(m.texte.trim())) vider();
+		}
+		vider();
+	}
+	return lignes;
+}
+
+function formaterDuree(s: number): string {
+	const m = Math.floor(s / 60);
+	const r = Math.round(s % 60);
+	return m ? `${m} min ${String(r).padStart(2, '0')}` : `${r} s`;
+}
+
+export function construireMontage(e: Entrees): Resultat {
+	const { brief } = e;
+	const rushes = trierChrono(e.rushes.filter((r) => r.duree > 0.3));
+	const parId = new Map(rushes.map((r) => [r.id, r]));
+	const L = longueurPlan(brief.rythme);
+
+	// --- 1. Passages retenus
+	let passages: (Candidat & { ia?: PassageIA })[] = [];
+	if (e.plan?.passages?.length) {
+		for (const p of e.plan.passages) {
+			const r = parId.get(p.rush_id);
+			if (!r) continue;
+			const entree = Math.max(0, Math.min(p.entree, r.duree - 0.3));
+			const sortie = Math.min(r.duree, Math.max(p.sortie, entree + 0.3));
+			if (sortie - entree < 0.3) continue;
+			passages.push({ rush: r, entree, sortie, score: 1, parole: false, ia: p });
+		}
+	}
+	const parIA = passages.length > 0;
+	let candidats: Candidat[] = [];
+	if (!parIA) {
+		candidats = rushes.flatMap((r) => candidatsDe(r, e.analyses[r.id], brief));
+		passages = selectionner(candidats, brief.duree_cible, rushes);
+		const rangRush = new Map(rushes.map((r, i) => [r.id, i]));
+		passages.sort((a, b) => (rangRush.get(a.rush.id)! - rangRush.get(b.rush.id)!) || a.entree - b.entree);
+		if (!brief.chronologique && passages.length > 2) {
+			// accroche : le plus beau passage visuel court en premier
+			const accroche = [...passages].filter((p) => !p.parole).sort((a, b) => b.score - a.score)[0];
+			if (accroche) {
+				passages = passages.filter((p) => p !== accroche);
+				passages.unshift({ ...accroche, sortie: Math.min(accroche.sortie, accroche.entree + Math.max(1.5, L.cible)) });
+			}
+		}
+	}
+
+	// --- 2. Musique et temps forts
+	const { choix: musiqueChoisie, alternatives } = e.plan?.musique_id
+		? { choix: e.musiques.find((m) => m.id === e.plan!.musique_id) ?? null, alternatives: e.musiques.filter((m) => m.id !== e.plan!.musique_id).slice(0, 3) }
+		: choisirMusique(e.musiques, brief);
+	const beatsMusique = musiqueChoisie?.beats ?? [];
+
+	// --- 3. Plans (calés sur les temps forts en rythme dynamique)
+	const clips: Clip[] = [];
+	let t = 0;
+	const syncBeats = brief.rythme === 'dynamique' && beatsMusique.length > 4;
+	passages.forEach((p, i) => {
+		let entree = p.entree;
+		let sortie = p.sortie;
+		if (syncBeats && !p.parole) {
+			const finVisee = caleSurBeat(t + (sortie - entree), beatsMusique, 0.35);
+			const nouvelleLongueur = finVisee - t;
+			if (nouvelleLongueur >= 0.5 && entree + nouvelleLongueur <= p.rush.duree) sortie = entree + nouvelleLongueur;
+		}
+		let transition: Transition | undefined;
+		const typeIA = p.ia?.transition;
+		if (i > 0) {
+			if (typeIA && typeIA !== 'coupe') transition = { type: typeIA, duree: typeIA === 'whip' || typeIA === 'flash' ? 0.3 : 0.6 };
+			else if (!typeIA) {
+				const changeRush = passages[i - 1].rush.id !== p.rush.id;
+				if (brief.rythme === 'calme' && changeRush && i % 3 === 0) transition = { type: 'fondu', duree: 0.8 };
+				else if (brief.rythme === 'dynamique' && changeRush && i % 5 === 0) transition = { type: i % 10 === 0 ? 'flash' : 'whip', duree: 0.3 };
+				else if (brief.rythme === 'equilibre' && changeRush && i % 6 === 0) transition = { type: 'fondu', duree: 0.5 };
+			}
+		}
+		const effets: Effet[] = [];
+		if (p.ia?.effet) effets.push({ type: p.ia.effet, intensite: 0.5 });
+		else if (!p.parole && brief.rythme === 'dynamique' && i % 4 === 2) effets.push({ type: 'punch_in', intensite: 0.4 });
+		else if (!p.parole && brief.rythme === 'calme' && sortie - entree > 4 && i % 5 === 1) effets.push({ type: 'ken_burns', intensite: 0.3 });
+		const a = e.analyses[p.rush.id];
+		const sujet = a?.moments.filter((m) => m.t >= entree - 2 && m.t <= sortie + 2)[0];
+		clips.push({
+			id: nid('c'),
+			rush_id: p.rush.id,
+			entree,
+			sortie,
+			vitesse: 1,
+			volume: p.rush.son ? (p.parole ? 1 : brief.musique && musiqueChoisie ? 0.35 : 0.8) : 0,
+			transition,
+			effets,
+			cadrage: { x: sujet?.sujet_x ?? 0.5, y: sujet?.sujet_y ?? 0.5, zoom: 1 },
+			note: p.ia?.raison
+		});
+		t += sortie - entree - (transition ? Math.min(transition.duree, 0.4 * (sortie - entree)) : 0);
+	});
+
+	const places = placer(clips);
+	const dureeTotale = places.length ? places[places.length - 1].debut + places[places.length - 1].duree : 0;
+
+	// --- 4. Textes : titre, lieux
+	const textes: Texte[] = [];
+	const titre = (e.plan?.titre || brief.titre || e.titreProjet || '').trim();
+	if (titre && dureeTotale > 3) {
+		textes.push({ id: nid('t'), debut: 0.3, duree: Math.min(3.2, dureeTotale * 0.3), texte: titre, style: 'titre', position: 'centre', animation: brief.rythme === 'dynamique' ? 'pop' : 'fondu', couleur: '#ffffff', taille: 1, traductions: {} });
+	}
+	let dernierLieu = '';
+	places.forEach((p, i) => {
+		const pass = passages[i];
+		if (pass?.ia?.texte) {
+			textes.push({ id: nid('t'), debut: p.debut + 0.2, duree: Math.min(3, p.duree), texte: pass.ia.texte, style: pass.ia.style_texte ?? 'legende', position: 'bas', animation: 'glisse', couleur: '#ffffff', taille: 1, traductions: {} });
+			return;
+		}
+		if (!brief.titres_lieux || !pass?.lieu) return;
+		if (pass.lieu !== dernierLieu && p.debut > 2.5) {
+			dernierLieu = pass.lieu;
+			textes.push({ id: nid('t'), debut: p.debut + 0.3, duree: Math.min(2.8, Math.max(1.2, p.duree - 0.3)), texte: pass.lieu, style: 'lieu', position: 'bas', animation: 'glisse', couleur: '#ffffff', taille: 1, traductions: {} });
+		} else if (!dernierLieu) dernierLieu = pass.lieu;
+	});
+
+	// --- 5. Parole, sous-titres, musique
+	const parole: [number, number][] = [];
+	for (const p of places) {
+		const a = e.analyses[p.clip.rush_id];
+		if (!a || p.clip.volume === 0) continue;
+		for (const ph of a.phrases) {
+			const debut = Math.max(ph.debut, p.clip.entree);
+			const fin = Math.min(ph.fin, p.clip.sortie);
+			if (fin - debut > 0.2) parole.push([p.debut + (debut - p.clip.entree), p.debut + (fin - p.clip.entree)]);
+		}
+	}
+	const langue = Object.values(e.analyses).find((a) => a.langue)?.langue ?? 'fr';
+	const modeleSt = brief.format === '9:16' ? 'karaoke' : 'classique';
+	const lignes = lignesSousTitres(places, e.analyses, modeleSt === 'karaoke' ? 'court' : 'long');
+
+	const musiques = musiqueChoisie && dureeTotale > 1
+		? [{ id: nid('m'), musique_id: musiqueChoisie.id, debut: 0, entree: 0, duree: Math.min(dureeTotale, musiqueChoisie.duree || dureeTotale), volume: parole.length ? 0.55 : 0.8, fondu_entree: 0.8, fondu_sortie: Math.min(3, dureeTotale / 4), ducking: true, niveau_ducking: 0.22 }]
+		: [];
+
+	const montage = Montage.parse({
+		titre: titre || 'Mon montage',
+		format: brief.format,
+		fps: brief.fps,
+		clips,
+		textes,
+		sous_titres: {
+			actif: brief.sous_titres && lignes.length > 0,
+			langue,
+			langue_origine: langue,
+			style: { modele: modeleSt === 'karaoke' ? 'karaoke' : 'classique', position: brief.format === '9:16' ? 'centre' : 'bas' },
+			pistes: lignes.length ? { [langue]: lignes } : {}
+		},
+		musiques,
+		look: { preset: e.plan?.look ?? brief.look },
+		parole: fusionner(parole, 0.4),
+		beats: beatsMusique.filter((b) => b <= dureeTotale)
+	});
+
+	// --- 6. Résumé en français
+	const dureeRushes = rushes.reduce((s, r) => s + r.duree, 0);
+	const retires = parIA ? 0 : candidats.filter((c) => c.score < 0.35).length;
+	const morceaux = [`${formaterDuree(dureeTotale)} gardées sur ${formaterDuree(dureeRushes)} de rushes`, `${clips.length} plans`];
+	const rushesUtilises = new Set(clips.map((c) => c.rush_id)).size;
+	if (rushesUtilises < rushes.length) morceaux.push(`${rushes.length - rushesUtilises} rush(es) non utilisé(s)`);
+	if (retires) morceaux.push(`${retires} passage(s) flou(s), sombre(s) ou tremblé(s) écarté(s)`);
+	morceaux.push(musiqueChoisie ? `musique : ${musiqueChoisie.nom}` : brief.musique ? 'pas de musique (ajoute des morceaux dans « Musiques »)' : 'sans musique');
+	const resume = (e.plan?.resume ? `${e.plan.resume.trim()} — ` : '') + morceaux.join(', ') + '.';
+
+	return { montage, resume, musique: musiqueChoisie, alternatives };
+}
+
+/**
+ * Après une modification des plans (éditeur, chat) : recalcule les moments de parole et les
+ * sous-titres de la langue d'origine à partir des transcriptions. Les traductions sont gardées
+ * seulement si les plans n'ont pas changé.
+ */
+export function rafraichirParole(montage: Montage, analyses: Record<string, AnalyseRush>, plansChanges = true): Montage {
+	const places = placer(montage.clips);
+	const parole: [number, number][] = [];
+	for (const p of places) {
+		const a = analyses[p.clip.rush_id];
+		if (!a || p.clip.volume === 0) continue;
+		for (const ph of a.phrases) {
+			const debut = Math.max(ph.debut, p.clip.entree);
+			const fin = Math.min(ph.fin, p.clip.sortie);
+			if (fin - debut > 0.2) parole.push([p.debut + (debut - p.clip.entree) / p.clip.vitesse, p.debut + (fin - p.clip.entree) / p.clip.vitesse]);
+		}
+	}
+	const st = montage.sous_titres;
+	const origine = st.langue_origine || 'fr';
+	const lignes = lignesSousTitres(places, analyses, st.style.modele === 'karaoke' || st.style.modele === 'gros_centre' ? 'court' : 'long');
+	const pistes = plansChanges ? { [origine]: lignes } : { ...st.pistes, [origine]: lignes };
+	return Montage.parse({ ...montage, parole: fusionner(parole, 0.4), sous_titres: { ...st, pistes, langue: pistes[st.langue] ? st.langue : origine } });
+}

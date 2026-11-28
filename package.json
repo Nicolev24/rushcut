@@ -10,20 +10,27 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@remotion/player": "^4.0.547",
     "@supabase/supabase-js": "^2.119.2",
     "jose": "^6.2.18",
     "mediabunny": "1.66",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.547",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261128.1",
+    "@remotion/bundler": "^4.0.547",
+    "@remotion/media-utils": "^4.0.547",
+    "@remotion/renderer": "^4.0.547",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
     "typescript": "5.9",
     "vite": "^8.4.0",
     "vitest": "^5.1.2",

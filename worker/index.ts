@@ -17,20 +17,8 @@ import {
 	verifierSignature,
 	type RevendicationsGithub
 } from './outils';
-
-export interface Env {
-	DB: D1Database;
-	FICHIERS: R2Bucket;
-	ASSETS: Fetcher;
-	SUPABASE_URL: string;
-	SUPABASE_CLE_PUBLIQUE: string;
-	PROPRIETAIRE_ID: string;
-	DEPOT_GITHUB: string;
-	DEPOT_GITHUB_PROPRIETAIRE_ID: string;
-	GITHUB_JETON?: string;
-	/** Uniquement en essai local (.dev.vars) : saute les vérifications de connexion. */
-	MODE_DEV?: string;
-}
+import { ErreurHttp, json, lancerWorkflow, secretDesLiens, type Env } from './commun';
+import { routesAppPhase2, routesTraitementPhase2 } from './phase2';
 
 interface Rush {
 	id: string;
@@ -63,34 +51,6 @@ const FICHIERS_LOCAUX: Record<string, string> = {
 	'vignettes.jpg': 'image/jpeg'
 };
 const MAX_ENVOI_DIRECT = 95 * 1024 * 1024;
-
-class ErreurHttp extends Error {
-	constructor(
-		public statut: number,
-		message: string
-	) {
-		super(message);
-	}
-}
-
-const json = (donnees: unknown, statut = 200) =>
-	new Response(JSON.stringify(donnees), {
-		status: statut,
-		headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
-	});
-
-// ---------------------------------------------------------------- secrets internes
-
-let secretMedia: string | null = null;
-async function secretDesLiens(env: Env): Promise<string> {
-	if (secretMedia) return secretMedia;
-	const ligne = await env.DB.prepare("select valeur from config where cle = 'secret_media'").first<{ valeur: string }>();
-	if (ligne) return (secretMedia = ligne.valeur);
-	const nouveau = Array.from(crypto.getRandomValues(new Uint8Array(32)), (o) => o.toString(16).padStart(2, '0')).join('');
-	await env.DB.prepare("insert or ignore into config (cle, valeur) values ('secret_media', ?)").bind(nouveau).run();
-	const relu = await env.DB.prepare("select valeur from config where cle = 'secret_media'").first<{ valeur: string }>();
-	return (secretMedia = relu!.valeur);
-}
 
 // ---------------------------------------------------------------- connexion
 
@@ -132,37 +92,8 @@ async function exigerTraitementGithub(req: Request, env: Env): Promise<void> {
 // ---------------------------------------------------------------- GitHub Actions
 
 async function lancerTraitement(env: Env, rush: Rush, origine: string): Promise<void> {
-	if (!env.GITHUB_JETON) {
-		if (env.MODE_DEV === '1') return; // en local, on lance le script à la main
-		await majRush(env, rush.id, {
-			statut: 'erreur',
-			message_erreur: "Le traitement automatique n'est pas encore branché (clé GitHub manquante)."
-		});
-		return;
-	}
-	const rep = await fetch(
-		`https://api.github.com/repos/${env.DEPOT_GITHUB}/actions/workflows/traitement.yml/dispatches`,
-		{
-			method: 'POST',
-			headers: {
-				authorization: `Bearer ${env.GITHUB_JETON}`,
-				accept: 'application/vnd.github+json',
-				'x-github-api-version': '2022-11-28',
-				'user-agent': 'rushcut'
-			},
-			body: JSON.stringify({ ref: 'main', inputs: { rush_id: rush.id, api: origine } })
-		}
-	);
-	if (!rep.ok) {
-		console.log('lancement GitHub refusé', rep.status, await rep.text());
-		await majRush(env, rush.id, {
-			statut: 'erreur',
-			message_erreur:
-				rep.status === 401 || rep.status === 403
-					? 'La clé GitHub est refusée ou a expiré. Il faut la renouveler.'
-					: "Impossible de lancer la préparation du rush. Réessaie dans quelques minutes."
-		});
-	}
+	const r = await lancerWorkflow(env, 'traitement.yml', { rush_id: rush.id, api: origine });
+	if (!r.ok) await majRush(env, rush.id, { statut: 'erreur', message_erreur: r.message ?? 'Lancement impossible.' });
 }
 
 // ---------------------------------------------------------------- base de données
@@ -219,6 +150,7 @@ async function rushPublic(env: Env, r: Rush) {
 		nb_parts: nbParts,
 		parts_faites: partsFaites,
 		metadonnees: r.metadonnees ? JSON.parse(r.metadonnees) : null,
+		analyse_le: (r as Rush & { analyse_le?: string | null }).analyse_le ?? null,
 		miniature: r.cle_miniature ? await lienSigne(secret, r.cle_miniature, duree) : null,
 		proxy: r.cle_proxy ? await lienSigne(secret, r.cle_proxy, duree) : null,
 		vignettes: r.cle_vignettes ? await lienSigne(secret, r.cle_vignettes, duree) : null,
@@ -299,9 +231,14 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 			const { results } = await env.DB.prepare('select * from rushes where projet_id = ?').bind(projet.id).all<Rush>();
 			for (const r of results) await abandonnerEnvoi(env, r);
 			await supprimerDossier(env, `projets/${projet.id}/`);
+			const { results: exps } = await env.DB.prepare('select id from exports where projet_id = ?').bind(projet.id).all<{ id: string }>();
+			for (const e of exps) await supprimerDossier(env, `exports/${e.id}/`);
 			await env.DB.batch([
 				env.DB.prepare('delete from parts where rush_id in (select id from rushes where projet_id = ?)').bind(projet.id),
 				env.DB.prepare('delete from rushes where projet_id = ?').bind(projet.id),
+				env.DB.prepare('delete from montages where projet_id = ?').bind(projet.id),
+				env.DB.prepare('delete from generations where projet_id = ?').bind(projet.id),
+				env.DB.prepare('delete from exports where projet_id = ?').bind(projet.id),
 				env.DB.prepare('delete from projets where id = ?').bind(projet.id)
 			]);
 			return json({ ok: true });
@@ -479,6 +416,8 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 		return json({ ok: true });
 	}
 
+	const suite = await routesAppPhase2(req, env, url, chemin, ctx);
+	if (suite) return suite;
 	throw new ErreurHttp(404, 'Page introuvable.');
 }
 
@@ -572,6 +511,8 @@ async function routesTraitement(req: Request, env: Env, url: URL): Promise<Respo
 		await env.FICHIERS.resumeMultipartUpload(cle, upload_id).complete(parts);
 		return json({ ok: true });
 	}
+	const suite = await routesTraitementPhase2(req, env, url, chemin);
+	if (suite) return suite;
 	throw new ErreurHttp(404, 'Route inconnue.');
 }
 
@@ -588,6 +529,8 @@ async function servirMedia(req: Request, env: Env, url: URL): Promise<Response> 
 	entetes.set('etag', objet.httpEtag);
 	entetes.set('accept-ranges', 'bytes');
 	entetes.set('cache-control', 'private, max-age=3600');
+	const nom = url.searchParams.get('nom');
+	if (nom) entetes.set('content-disposition', `attachment; filename="${nom.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100)}"`);
 	const aRange = req.headers.has('range') && objet.range;
 	if (aRange) {
 		const { debut, fin } = contentRange(objet.range as { offset?: number; length?: number; suffix?: number }, objet.size);
