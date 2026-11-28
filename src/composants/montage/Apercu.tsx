@@ -42,7 +42,12 @@ const Apercu = forwardRef<ApercuRef, { montage: Montage; medias: Record<string, 
 		useEffect(() => {
 			const j = joueur.current;
 			if (!j) return;
+			// Au plus ~12 mises à jour par seconde : la timeline reste fluide sur iPad.
+			let dernier = 0;
 			const surImage = (e: { detail: { frame: number } }) => {
+				const maintenant = performance.now();
+				if (maintenant - dernier < 80 && j.isPlaying()) return;
+				dernier = maintenant;
 				setT(e.detail.frame / fps);
 				onTemps?.(e.detail.frame / fps);
 			};
