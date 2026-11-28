@@ -36,3 +36,6 @@ jobs:
         env:
           VOIX: '1'
         run: node outils/essai-complet.mjs
+      - name: Journal du serveur local (en cas d'échec)
+        if: failure()
+        run: tail -60 wrangler.log || true
