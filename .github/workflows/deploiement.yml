@@ -52,3 +52,15 @@ jobs:
           else
             echo "::warning::Le secret JETON_GITHUB manque : les rushes ne pourront pas être préparés."
           fi
+      - name: Vérifier que l'app répond
+        run: |
+          URL="https://rushcut.nicoleveugle.workers.dev"
+          for i in 1 2 3 4 5; do
+            if curl -fsS "$URL/api/sante" | grep -q '"ok":true'; then break; fi
+            sleep 5
+          done
+          curl -fsS "$URL/api/sante" | grep -q '"ok":true'
+          curl -fsS "$URL/" | grep -q '<title>RushCut</title>'
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/projets")" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'authorization: Bearer faux' "$URL/api/traitement/rushes/abc")" = "401"
+          echo "L'app répond correctement."
