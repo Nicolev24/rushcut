@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AnalyseRush } from '../src/montage/analyse';
-import { ajouterSuperposition, ajouterTexte, calerSurBeats, deplacerClip, dupliquerClip, insererRush, recadrageAuto, remplacerRush, supprimerClip, dureeTotale } from '../src/editeur/actions';
+import { ajouterSuperposition, ajouterTexte, calerSurBeats, effetsSurBeats, deplacerClip, dupliquerClip, insererRush, recadrageAuto, remplacerRush, supprimerClip, dureeTotale } from '../src/editeur/actions';
 import { Montage } from '../src/montage/schema';
 import { versSrt } from '../src/montage/srt';
 import { associer } from '../src/local/segments';
@@ -43,6 +43,14 @@ describe('actions de l’éditeur', () => {
 		const r = calerSurBeats(m);
 		expect(r.clips[0].sortie).toBeCloseTo(3.2);
 		expect(dureeTotale(r)).toBeGreaterThan(dureeTotale(m));
+	});
+	it('ajoute des effets sur les temps forts, pas pendant la parole', () => {
+		const m = { ...base(), beats: [0, 2.5, 5.5, 6.5] };
+		const r = effetsSurBeats(m);
+		expect(r.clips[1].effets.map((e) => e.type)).toEqual(['punch_in']);
+		expect(r.clips[0].effets).toEqual([]);
+		const parle = effetsSurBeats({ ...m, parole: [[2, 3]] });
+		expect(parle.clips[1].effets).toEqual([]);
 	});
 	it('recadre sur le sujet', () => {
 		const a = { r1: AnalyseRush.parse({ rush_id: 'r1', duree: 10, moments: [{ t: 1, sujet_x: 0.2, sujet_y: 0.4 }] }) };

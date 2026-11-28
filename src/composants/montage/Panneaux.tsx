@@ -1,6 +1,6 @@
 // Panneaux d'outils de l'éditeur (montage, audio, texte, sous-titres, effets, filtres, transitions, format).
 import type { Rush } from '../../api';
-import { ajouterTexte, calerSurBeats, changerFormat, deplacerClip, dupliquerClip, recadrageAuto, supprimerClip } from '../../editeur/actions';
+import { ajouterTexte, calerSurBeats, changerFormat, deplacerClip, dupliquerClip, effetsSurBeats, recadrageAuto, supprimerClip } from '../../editeur/actions';
 import { modifier, nid, selectionner, useEditeur } from '../../editeur/etat';
 import { rafraichirParole } from '../../montage/auto';
 import { couperA, placer } from '../../montage/plan';
@@ -343,12 +343,15 @@ export function PanneauAudio({ ctx }: { ctx: Contexte }) {
 					<Interrupteur libelle="Baisser la musique quand je parle" valeur={mu.ducking} onChange={(ducking) => maj({ ducking })} />
 					{mu.ducking && <Curseur libelle="Volume pendant la parole" valeur={mu.niveau_ducking} min={0} max={1} format={pct} onChange={(niveau_ducking) => maj({ niveau_ducking }, `mnd-${mu.id}`)} />}
 					<Curseur libelle="Commencer le morceau à" valeur={mu.entree} min={0} max={Math.max(0, (ctx.musiques.find((m) => m.id === mu.musique_id)?.duree ?? 60) - 1)} pas={0.5} format={(v) => `${v.toFixed(1)} s`} onChange={(entree) => maj({ entree }, `me-${mu.id}`)} />
-					<div className="flex gap-2">
-						<button className="bouton-secondaire flex-1" disabled={ctx.montage.beats.length < 2} onClick={() => { modifier((m) => calerSurBeats(m), { plans: true }); ctx.message('Coupes calées sur le rythme de la musique.'); }}>
+					<div className="grid grid-cols-2 gap-2">
+						<button className="bouton-secondaire" disabled={ctx.montage.beats.length < 2} onClick={() => { modifier((m) => calerSurBeats(m), { plans: true }); ctx.message('Coupes calées sur le rythme de la musique.'); }}>
 							Caler les coupes sur le rythme
 						</button>
-						<button className="bouton flex-1 bg-erreur/15 text-erreur" onClick={() => { modifier((m) => ({ ...m, musiques: m.musiques.filter((x) => x.id !== mu.id) })); selectionner(null); }}>
-							Retirer
+						<button className="bouton-secondaire" disabled={ctx.montage.beats.length < 2} onClick={() => { modifier((m) => effetsSurBeats(m)); ctx.message('Effets ajoutés sur les temps forts.'); }}>
+							Effets sur les temps forts
+						</button>
+						<button className="bouton col-span-2 bg-erreur/15 text-erreur" onClick={() => { modifier((m) => ({ ...m, musiques: m.musiques.filter((x) => x.id !== mu.id) })); selectionner(null); }}>
+							Retirer la musique
 						</button>
 					</div>
 				</>

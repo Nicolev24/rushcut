@@ -53,6 +53,27 @@ Sur ordinateur (Chrome, Edge), « Ouvrir la carte SD / un dossier » lit tout le
   `main`, workflow `traitement.yml`) : aucun secret n'est stocké dans le dépôt public.
 - Le journal public des workflows ne contient que des pourcentages (jamais de lieu ni de date).
 
+## Montage (phases 2 à 6)
+
+- **Le montage = un fichier JSON** (`src/montage/schema.ts`, validé par zod) : plans de la piste principale,
+  superpositions, textes, sous-titres par langue, musiques, look, moments de parole, temps forts.
+  L'IA le crée, l'éditeur le modifie, Remotion le transforme en vidéo (`src/montage/rendu/Composition.tsx`,
+  même code pour l'aperçu et l'export). Chaque génération = une version (table `montages`).
+- **Analyse** (une fois par vidéo, `traitement/montage.ts` + `traitement/transcrire.py`, workflow `montage.yml`) :
+  Whisper (faster-whisper, gratuit) au mot près, plans, silences, netteté/luminosité/mouvement (FFmpeg),
+  lieu (GPS → OpenStreetMap), images clés en planches décrites par Claude si l'abonnement est branché.
+- **Génération** : Claude (abonnement, secret `CLAUDE_CODE_OAUTH_TOKEN`) choisit les passages ; sinon des règles
+  (`src/montage/auto.ts`) : phrases entières sans « euh », passages flous écartés, accroche, chronologie,
+  musique choisie dans la bibliothèque, coupes calées sur le rythme, baisse de la musique pendant la parole.
+- **Chat et traduction** : même workflow, types `chat` et `traduction` (abonnement Claude nécessaire).
+- **Export** (`traitement/exporter.ts`, workflow `export.yml`) : l'appareil relit les originaux et envoie
+  seulement les passages utilisés (`src/local/segments.ts`), puis rendu Remotion sur GitHub et téléchargement.
+- **Éditeur** (`src/pages/Montage.tsx`, `src/composants/montage/`, état dans `src/editeur/etat.ts`) : aperçu,
+  timeline tactile, outils (montage, audio, texte, sous-titres, effets, filtres, transitions, format, traduire,
+  IA, exporter, versions), annuler/rétablir, sauvegarde automatique.
+- **Musiques** (`src/pages/Musiques.tsx`) : tempo, temps forts et énergie détectés dans le navigateur (`src/musique/rythme.ts`).
+- Polices libres hébergées dans `public/polices` (aucune dépendance à Google pendant le rendu).
+
 ## Mise en service (une seule fois)
 
 Secrets du dépôt GitHub (**Settings → Secrets and variables → Actions → New repository secret**) :
@@ -62,6 +83,7 @@ Secrets du dépôt GitHub (**Settings → Secrets and variables → Actions → 
 | `CLOUDFLARE_API_TOKEN` | Clé Cloudflare : modèle « Edit Cloudflare Workers » + permission « D1 : Edit » |
 | `JETON_GITHUB` | Jeton GitHub « fine-grained » limité au dépôt `rushcut`, permission « Actions : Read and write » |
 | `CLOUDFLARE_ACCOUNT_ID` | Facultatif : seulement si la clé Cloudflare a accès à plusieurs comptes |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Jeton de l'abonnement Claude (`claude setup-token`) : l'IA passe par l'abonnement, 0 € d'API |
 
 Ensuite chaque `push` sur `main` teste, construit et met en ligne (`deploiement.yml`) : la base D1,
 le stockage R2 et ses tables sont créés automatiquement la première fois.
@@ -75,4 +97,5 @@ le stockage R2 et ses tables sont créés automatiquement la première fois.
   3. après un envoi : `RUSH_ID=<id> API=http://localhost:8787 MODE_DEV=1 node traitement/traiter-rush.mjs`.
 - Code : `src/` (interface React + Tailwind), `worker/` (API), `traitement/` (scripts GitHub Actions),
   `migrations/` (schéma D1), `tests/`.
-- Licence Remotion (phase 2) : gratuite pour un particulier ou une entreprise de 3 personnes maximum.
+- Essai complet de bout en bout : `node outils/essai-complet.mjs` (avec `wrangler dev` lancé) ou workflow « Essai complet » sur GitHub (voix de synthèse + vraie transcription + vrai rendu).
+- Licence Remotion : gratuite pour un particulier ou une entreprise de 3 personnes maximum.

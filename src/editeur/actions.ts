@@ -95,6 +95,24 @@ export function calerSurBeats(m: Montage, tolerance = 0.3): Montage {
 	return { ...m, clips };
 }
 
+/** Effets calés sur la musique : un punch-in sur les plans qui commencent sur un temps fort (1 sur 3). */
+export function effetsSurBeats(m: Montage, tolerance = 0.08): Montage {
+	if (m.beats.length < 2) return m;
+	let n = 0;
+	const places = placer(m.clips);
+	return {
+		...m,
+		clips: m.clips.map((c, i) => {
+			const debut = places[i].debut;
+			const surBeat = m.beats.some((b) => Math.abs(b - debut) <= tolerance);
+			const parle = m.parole.some(([a, b]) => debut >= a && debut <= b);
+			if (!surBeat || parle || i === 0 || c.effets.some((e) => e.type === 'punch_in')) return c;
+			n++;
+			return n % 3 === 1 ? { ...c, effets: [...c.effets, { type: 'punch_in' as const, intensite: 0.4 }].slice(-4) } : c;
+		})
+	};
+}
+
 /** Recadrage intelligent : chaque plan vise le sujet repéré par l'analyse (sinon le centre). */
 export function recadrageAuto(m: Montage, analyses: Record<string, AnalyseRush>): Montage {
 	return {
