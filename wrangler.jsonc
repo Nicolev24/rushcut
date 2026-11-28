@@ -1,0 +1,27 @@
+// RushCut — hébergement Cloudflare Workers (offre gratuite).
+// Le déploiement est fait par .github/workflows/deploiement.yml, qui crée la base D1
+// et le seau R2 s'ils n'existent pas encore et remplace ID_BASE_D1 ci-dessous.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rushcut",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-06-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/media/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "rushcut", "database_id": "ID_BASE_D1", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [{ "binding": "FICHIERS", "bucket_name": "rushcut" }],
+  "vars": {
+    "SUPABASE_URL": "https://tscxtmqnxffvpyzkepwt.supabase.co",
+    "SUPABASE_CLE_PUBLIQUE": "sb_publishable_IZGe8xk-XiW5f5nU7I64zQ_FgQl2Fn6",
+    "PROPRIETAIRE_ID": "06cb82fa-ed5b-4b89-8372-d9d6a9292215",
+    "DEPOT_GITHUB": "Nicolev24/rushcut",
+    "DEPOT_GITHUB_PROPRIETAIRE_ID": "42593208"
+  },
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}

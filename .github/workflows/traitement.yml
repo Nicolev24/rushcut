@@ -1,0 +1,42 @@
+# Préparation d'un rush (lancée par l'app, jamais à la main) : conversion 1080p SDR, proxy,
+# miniature et vignettes. Le journal est public : le script n'y écrit que des pourcentages.
+# Aucun secret ici : le serveur reconnaît ce workflow grâce au jeton d'identité de GitHub (OIDC).
+name: Préparation d'un rush
+run-name: Préparation du rush ${{ inputs.rush_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      rush_id:
+        description: Identifiant du rush
+        required: true
+        type: string
+      api:
+        description: Adresse de l'app
+        required: true
+        type: string
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: rush-${{ inputs.rush_id }}
+  cancel-in-progress: true
+jobs:
+  preparer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      RUSH_ID: ${{ inputs.rush_id }}
+      API: ${{ inputs.api }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: traitement
+      - name: Installer FFmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - name: Préparer le rush
+        run: node traitement/traiter-rush.mjs
+      - name: Signaler l'échec à l'app
+        if: failure() || cancelled()
+        env:
+          SIGNALER_ECHEC: '1'
+        run: node traitement/traiter-rush.mjs

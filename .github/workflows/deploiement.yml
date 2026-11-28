@@ -1,0 +1,54 @@
+# Met l'app en ligne sur Cloudflare à chaque modification de la branche main.
+# Secrets nécessaires (Settings → Secrets and variables → Actions) :
+#   CLOUDFLARE_API_TOKEN : clé Cloudflare (modèle « Edit Cloudflare Workers » + D1)
+#   JETON_GITHUB         : jeton GitHub limité à ce dépôt (Actions : lecture et écriture)
+name: Déploiement
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: deploiement
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  deployer:
+    runs-on: ubuntu-24.04
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Installer FFmpeg (tests de conversion)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Construction
+        run: npm run build
+      - name: Vérifier la clé Cloudflare
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Le secret CLOUDFLARE_API_TOKEN manque (voir README, étape 2)."
+            exit 1
+          fi
+      - name: Créer la base et le stockage s'ils n'existent pas
+        run: node outils/preparer-cloudflare.mjs
+      - name: Mettre à jour la base
+        run: npx wrangler d1 migrations apply rushcut --remote
+      - name: Mettre en ligne
+        run: npx wrangler deploy
+      - name: Transmettre le jeton GitHub au serveur
+        env:
+          JETON_GITHUB: ${{ secrets.JETON_GITHUB }}
+        run: |
+          if [ -n "$JETON_GITHUB" ]; then
+            printf '%s' "$JETON_GITHUB" | npx wrangler secret put GITHUB_JETON
+          else
+            echo "::warning::Le secret JETON_GITHUB manque : les rushes ne pourront pas être préparés."
+          fi

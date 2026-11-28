@@ -1,0 +1,54 @@
+@import 'tailwindcss';
+
+@theme {
+	--color-fond: #0b0b0f;
+	--color-surface: #16161d;
+	--color-surface-2: #1f1f28;
+	--color-ligne: #2a2a35;
+	--color-texte: #f4f4f6;
+	--color-doux: #9a9aab;
+	--color-accent: #ff4d6d;
+	--color-accent-2: #ff7a8f;
+	--color-ok: #34d399;
+	--color-alerte: #fbbf24;
+	--color-erreur: #f87171;
+	--font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+}
+
+:root {
+	color-scheme: dark;
+}
+
+html,
+body {
+	background: var(--color-fond);
+	color: var(--color-texte);
+	-webkit-tap-highlight-color: transparent;
+	overscroll-behavior-y: none;
+}
+
+body {
+	min-height: 100dvh;
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+button {
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+@utility bouton {
+	@apply inline-flex [&_svg]:shrink-0 min-h-12 items-center justify-center gap-2 rounded-2xl px-5 text-base font-semibold transition active:scale-[0.97] disabled:opacity-40;
+}
+@utility bouton-principal {
+	@apply bouton bg-accent text-white hover:bg-accent-2;
+}
+@utility bouton-secondaire {
+	@apply bouton bg-surface-2 text-texte hover:bg-ligne;
+}
+@utility bouton-icone {
+	@apply inline-flex size-12 items-center justify-center rounded-2xl bg-surface-2 text-texte transition hover:bg-ligne active:scale-95;
+}
+@utility champ {
+	@apply min-h-12 w-full rounded-2xl border border-ligne bg-surface px-4 text-base text-texte outline-none placeholder:text-doux focus:border-accent;
+}

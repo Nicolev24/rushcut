@@ -1,0 +1,15 @@
+{
+	"compilerOptions": {
+		"target": "ES2022",
+		"lib": ["ES2023", "DOM"],
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"strict": true,
+		"noEmit": true,
+		"skipLibCheck": true,
+		"allowJs": true,
+		"types": ["node", "vite/client"],
+		"tsBuildInfoFile": "./node_modules/.tmp/tests.tsbuildinfo"
+	},
+	"include": ["tests", "traitement"]
+}

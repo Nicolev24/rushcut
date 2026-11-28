@@ -1,0 +1,91 @@
+import { jetonActuel } from './auth';
+
+export interface Metadonnees {
+	duree: number;
+	largeur: number;
+	hauteur: number;
+	orientation: 'paysage' | 'portrait' | 'carre';
+	fps: number;
+	fps_cible: number;
+	codec: string | null;
+	hdr: 'HLG' | 'PQ' | null;
+	dolby_vision: boolean;
+	date_prise: string | null;
+	gps: { lat: number; lon: number } | null;
+	appareil: string | null;
+	son: boolean;
+	intervalle_vignettes?: number;
+}
+
+export type StatutRush = 'envoi' | 'en_attente' | 'traitement' | 'pret' | 'erreur';
+
+export interface Rush {
+	id: string;
+	projet_id: string;
+	nom_fichier: string;
+	taille: number;
+	derniere_modif: number | null;
+	statut: StatutRush;
+	etape: string | null;
+	progression: number;
+	message_erreur: string | null;
+	taille_part: number;
+	nb_parts: number;
+	parts_faites: number[];
+	metadonnees: Metadonnees | null;
+	miniature: string | null;
+	proxy: string | null;
+	vignettes: string | null;
+	cree_le: string;
+	maj_le: string;
+}
+
+export interface Projet {
+	id: string;
+	nom: string;
+	cree_le: string;
+	maj_le: string;
+	nb_rushes?: number;
+	taille_totale?: number;
+	couverture?: string | null;
+}
+
+export class ErreurApi extends Error {
+	constructor(
+		message: string,
+		public statut: number
+	) {
+		super(message);
+	}
+}
+
+export async function appel<T>(chemin: string, options: RequestInit = {}): Promise<T> {
+	const jeton = await jetonActuel();
+	let rep: Response;
+	try {
+		rep = await fetch(`/api${chemin}`, {
+			...options,
+			headers: {
+				...(options.body && typeof options.body === 'string' ? { 'content-type': 'application/json' } : {}),
+				...(options.headers ?? {}),
+				...(jeton ? { authorization: `Bearer ${jeton}` } : {})
+			}
+		});
+	} catch {
+		throw new ErreurApi("Pas de connexion internet. Vérifie ton réseau puis réessaie.", 0);
+	}
+	const corps = await rep.json().catch(() => ({}));
+	if (!rep.ok) throw new ErreurApi(corps.erreur ?? 'Petit souci. Réessaie dans un instant.', rep.status);
+	return corps as T;
+}
+
+export const api = {
+	projets: () => appel<{ projets: Projet[] }>('/projets'),
+	creerProjet: (nom: string) => appel<{ projet: Projet }>('/projets', { method: 'POST', body: JSON.stringify({ nom }) }),
+	projet: (id: string) => appel<{ projet: Projet; rushes: Rush[] }>(`/projets/${id}`),
+	renommerProjet: (id: string, nom: string) =>
+		appel<{ ok: true }>(`/projets/${id}`, { method: 'PATCH', body: JSON.stringify({ nom }) }),
+	supprimerProjet: (id: string) => appel<{ ok: true }>(`/projets/${id}`, { method: 'DELETE' }),
+	supprimerRush: (id: string) => appel<{ ok: true }>(`/rushes/${id}`, { method: 'DELETE' }),
+	relancerRush: (id: string) => appel<{ rush: Rush }>(`/rushes/${id}/relancer`, { method: 'POST' })
+};
