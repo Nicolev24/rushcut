@@ -17,7 +17,8 @@ if (!id) {
 	id = idBase();
 }
 if (!id) throw new Error('Base D1 introuvable après création');
-const config = readFileSync('wrangler.jsonc', 'utf8').replace('ID_BASE_D1', id);
+if (!readFileSync('wrangler.jsonc', 'utf8').includes('"database_id": "ID_BASE_D1"')) throw new Error('wrangler.jsonc : champ database_id introuvable');
+const config = readFileSync('wrangler.jsonc', 'utf8').replace('"database_id": "ID_BASE_D1"', `"database_id": "${id}"`);
 writeFileSync('wrangler.jsonc', config);
 console.log('Base D1 prête.');
 
