@@ -193,10 +193,13 @@ export async function routesAppPhase2(req: Request, env: Env, url: URL, chemin: 
 		if (!ligne) throw new ErreurHttp(404, "Cette version n'existe plus.");
 		if (m === 'GET') return json(montagePublic(ligne, true));
 		if (m === 'PUT') {
-			const c = (await req.json()) as { montage: unknown };
-			const v = valider(c.montage);
-			if (!v.ok) throw new ErreurHttp(400, `Montage invalide : ${v.erreurs[0]}`);
-			await env.DB.prepare('update montages set json = ?, maj_le = ? where id = ?').bind(JSON.stringify(v.montage), maintenant(), ligne.id).run();
+			// Sauvegarde automatique : l'app a déjà validé le montage ; ici on reste léger
+			// (l'offre gratuite de Cloudflare limite le calcul à quelques millisecondes).
+			const texte = await req.text();
+			if (texte.length > 1_800_000) throw new ErreurHttp(400, 'Montage trop gros.');
+			const c = JSON.parse(texte) as { montage?: { clips?: unknown } };
+			if (!c.montage || !Array.isArray(c.montage.clips)) throw new ErreurHttp(400, 'Montage invalide.');
+			await env.DB.prepare('update montages set json = ?, maj_le = ? where id = ?').bind(JSON.stringify(c.montage), maintenant(), ligne.id).run();
 			return json({ ok: true, maj_le: maintenant() });
 		}
 	}

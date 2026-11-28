@@ -181,6 +181,16 @@ export default function PageProjet({ id }: { id: string }) {
 				</button>
 			)}
 
+			{prets.length > 0 && (
+				<button className="mb-4 flex w-full items-center justify-between gap-3 rounded-3xl bg-accent p-5 text-left text-white transition active:scale-[0.99]" onClick={() => aller(`/projet/${id}/montage`)}>
+					<span>
+						<span className="block text-xl font-bold">Montage</span>
+						<span className="text-sm text-white/85">Écris ton brief, l’IA monte la vidéo, puis retouche-la et exporte-la.</span>
+					</span>
+					<span className="text-3xl">›</span>
+				</button>
+			)}
+
 			{/* Zone d'ajout */}
 			<section className={`mb-6 rounded-3xl border-2 border-dashed p-5 transition ${survol ? 'border-accent bg-accent/5' : 'border-ligne'}`}>
 				<input

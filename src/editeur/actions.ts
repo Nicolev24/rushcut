@@ -1,0 +1,129 @@
+// Actions d'édition sur le montage (fonctions pures, testées dans tests/actions.test.ts).
+import type { AnalyseRush } from '../montage/analyse';
+import { caleSurBeat, dureeClip, placer, planA, tempsSource } from '../montage/plan';
+import type { Clip, Montage, Texte } from '../montage/schema';
+
+type Id = () => string;
+
+export function supprimerClip(m: Montage, id: string): Montage {
+	const i = m.clips.findIndex((c) => c.id === id);
+	if (i < 0) return m;
+	const clips = m.clips.filter((c) => c.id !== id);
+	if (i === 0 && clips[0]) clips[0] = { ...clips[0], transition: undefined };
+	return { ...m, clips };
+}
+
+export function dupliquerClip(m: Montage, id: string, nid: Id): Montage {
+	const i = m.clips.findIndex((c) => c.id === id);
+	if (i < 0) return m;
+	const copie: Clip = { ...structuredClone(m.clips[i]), id: nid(), transition: undefined };
+	return { ...m, clips: [...m.clips.slice(0, i + 1), copie, ...m.clips.slice(i + 1)] };
+}
+
+export function deplacerClip(m: Montage, id: string, sens: -1 | 1): Montage {
+	const i = m.clips.findIndex((c) => c.id === id);
+	const j = i + sens;
+	if (i < 0 || j < 0 || j >= m.clips.length) return m;
+	const clips = [...m.clips];
+	[clips[i], clips[j]] = [clips[j], clips[i]];
+	if (clips[0].transition) clips[0] = { ...clips[0], transition: undefined };
+	return { ...m, clips };
+}
+
+/** Ajoute un passage d'un rush après le plan sous la tête de lecture (ou à la fin). */
+export function insererRush(m: Montage, rush: { id: string; duree: number }, t: number | null, nid: Id, longueur = 4): Montage {
+	const marge = Math.min(0.5, rush.duree * 0.1);
+	const entree = marge;
+	const sortie = Math.min(rush.duree - Math.min(0.2, rush.duree * 0.05), entree + longueur);
+	if (sortie - entree < 0.25) return m;
+	const clip: Clip = { id: nid(), rush_id: rush.id, entree, sortie, vitesse: 1, volume: 1, effets: [], cadrage: { x: 0.5, y: 0.5, zoom: 1 } };
+	const p = t === null ? null : planA(m.clips, t);
+	const i = p ? p.index + 1 : m.clips.length;
+	return { ...m, clips: [...m.clips.slice(0, i), clip, ...m.clips.slice(i)] };
+}
+
+/** Remplace la source d'un plan par un autre rush, en gardant la même durée si possible. */
+export function remplacerRush(m: Montage, id: string, rush: { id: string; duree: number }): Montage {
+	return {
+		...m,
+		clips: m.clips.map((c) => {
+			if (c.id !== id) return c;
+			const longueur = Math.min(c.sortie - c.entree, rush.duree - 0.2);
+			const entree = Math.max(0, Math.min(0.5, rush.duree - longueur - 0.1));
+			return { ...c, rush_id: rush.id, entree, sortie: entree + Math.max(0.25, longueur), cadrage: { x: 0.5, y: 0.5, zoom: 1 } };
+		})
+	};
+}
+
+export function ajouterSuperposition(m: Montage, rush: { id: string; duree: number }, t: number, nid: Id, longueur = 3): Montage {
+	const entree = Math.min(0.5, rush.duree * 0.1);
+	const sortie = Math.min(rush.duree - 0.1, entree + longueur);
+	if (sortie - entree < 0.25) return m;
+	return { ...m, superpositions: [...m.superpositions, { id: nid(), rush_id: rush.id, debut: Math.max(0, t), entree, sortie, vitesse: 1, volume: 0, cadrage: { x: 0.5, y: 0.5, zoom: 1 } }] };
+}
+
+export function ajouterTexte(m: Montage, t: number, nid: Id, modele: Partial<Texte> = {}): { montage: Montage; id: string } {
+	const id = nid();
+	const texte: Texte = {
+		id,
+		debut: Math.max(0, t),
+		duree: 3,
+		texte: 'Ton texte',
+		style: 'titre',
+		position: 'centre',
+		animation: 'fondu',
+		couleur: '#ffffff',
+		taille: 1,
+		traductions: {},
+		...modele
+	};
+	return { montage: { ...m, textes: [...m.textes, texte] }, id };
+}
+
+/** Cale la fin de chaque plan sur le temps fort de la musique le plus proche (sans couper la parole). */
+export function calerSurBeats(m: Montage, tolerance = 0.3): Montage {
+	if (m.beats.length < 2) return m;
+	const clips = [...m.clips];
+	for (let i = 0; i < clips.length - 1; i++) {
+		const p = placer(clips)[i];
+		const fin = p.debut + p.duree;
+		const cible = caleSurBeat(fin, m.beats, tolerance);
+		const delta = (cible - fin) * clips[i].vitesse;
+		const parle = m.parole.some(([a, b]) => fin > a + 0.05 && fin < b - 0.05);
+		if (!parle && Math.abs(delta) > 0.01 && clips[i].sortie + delta - clips[i].entree >= 0.4) clips[i] = { ...clips[i], sortie: clips[i].sortie + delta };
+	}
+	return { ...m, clips };
+}
+
+/** Recadrage intelligent : chaque plan vise le sujet repéré par l'analyse (sinon le centre). */
+export function recadrageAuto(m: Montage, analyses: Record<string, AnalyseRush>): Montage {
+	return {
+		...m,
+		clips: m.clips.map((c) => {
+			const a = analyses[c.rush_id];
+			const proches = a?.moments.filter((x) => x.t >= c.entree - 2 && x.t <= c.sortie + 2) ?? [];
+			if (!proches.length) return { ...c, cadrage: { ...c.cadrage, x: 0.5, y: 0.5 } };
+			const x = proches.reduce((s, p) => s + p.sujet_x, 0) / proches.length;
+			const y = proches.reduce((s, p) => s + p.sujet_y, 0) / proches.length;
+			return { ...c, cadrage: { ...c.cadrage, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 } };
+		})
+	};
+}
+
+export function changerFormat(m: Montage, format: Montage['format'], analyses: Record<string, AnalyseRush>): Montage {
+	const suivant = { ...m, format };
+	return recadrageAuto(suivant, analyses);
+}
+
+/** Plan sous la tête de lecture et temps dans son rush. */
+export function sousTete(m: Montage, t: number): { clip: Clip; index: number; source: number } | null {
+	const p = planA(m.clips, t);
+	return p ? { clip: p.clip, index: p.index, source: tempsSource(p, t) } : null;
+}
+
+export const dureeTotale = (m: Montage) => {
+	const p = placer(m.clips);
+	return p.length ? p[p.length - 1].debut + p[p.length - 1].duree : 0;
+};
+
+export { dureeClip };

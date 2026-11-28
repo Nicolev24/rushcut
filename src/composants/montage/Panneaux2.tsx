@@ -1,0 +1,414 @@
+// Panneaux : bibliothèque de rushes, versions, IA (chat), traduction, export.
+import { useEffect, useRef, useState } from 'react';
+import { appel, type Rush } from '../../api';
+import { ajouterSuperposition, insererRush, remplacerRush } from '../../editeur/actions';
+import { modifier, nid, selectionner, useEditeur } from '../../editeur/etat';
+import { garderEcranAllume } from '../../ecran';
+import { duree as fDuree, dateHeure, taille } from '../../format';
+import { originaux } from '../../local/file';
+import { associer, envoyerSegment, fabriquerSegment, type SegmentDemande } from '../../local/segments';
+import type { Montage } from '../../montage/schema';
+import { versSrt } from '../../montage/srt';
+import { LANGUES } from './FormulaireBrief';
+import type { Contexte } from './Panneaux';
+import { Interrupteur, Puces, Titre } from './ui';
+
+// ------------------------------------------------------------------ Bibliothèque des rushes
+
+export function PanneauBibliotheque({ ctx }: { ctx: Contexte }) {
+	const sel = useEditeur((e) => e.selection);
+	const clipSel = sel?.type === 'clip' ? ctx.montage.clips.find((c) => c.id === sel.id) : undefined;
+	const prets = Object.values(ctx.rushes).filter((r) => r.statut === 'pret' && r.metadonnees);
+	const utilises = new Set(ctx.montage.clips.map((c) => c.rush_id));
+	if (!prets.length) return <p className="text-sm text-doux">Aucune vidéo prête dans ce projet.</p>;
+	return (
+		<div className="space-y-3">
+			<p className="text-sm text-doux">
+				{clipSel ? 'Touche une vidéo pour remplacer le plan sélectionné, ou l’ajouter.' : 'Touche une vidéo pour l’ajouter après le plan sous la tête de lecture.'}
+			</p>
+			<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+				{prets.map((r) => {
+					const info = { id: r.id, duree: r.metadonnees!.duree };
+					return (
+						<div key={r.id} className="overflow-hidden rounded-xl bg-surface-2">
+							<div className="relative aspect-video bg-black">
+								{r.miniature && <img src={r.miniature} alt="" className="size-full object-cover" loading="lazy" />}
+								<span className="absolute right-1 bottom-1 rounded bg-black/70 px-1 text-[10px]">{fDuree(info.duree)}</span>
+								{utilises.has(r.id) && <span className="absolute top-1 left-1 rounded bg-accent px-1 text-[10px] font-semibold">Utilisée</span>}
+							</div>
+							<div className="flex flex-col gap-1 p-2">
+								<p className="truncate text-xs">{r.nom_fichier}</p>
+								{clipSel && (
+									<button className="rounded-lg bg-accent px-2 py-1.5 text-xs font-semibold" onClick={() => { modifier((m) => remplacerRush(m, clipSel.id, info), { plans: true }); ctx.message('Plan remplacé.'); }}>
+										Remplacer le plan
+									</button>
+								)}
+								<button className="rounded-lg bg-ligne px-2 py-1.5 text-xs font-semibold" onClick={() => { modifier((m) => insererRush(m, info, ctx.temps, () => nid('c')), { plans: true }); ctx.message('Plan ajouté.'); }}>
+									Ajouter ici
+								</button>
+								<button className="rounded-lg bg-ligne px-2 py-1.5 text-xs" onClick={() => { modifier((m) => ajouterSuperposition(m, info, ctx.temps, () => nid('s'))); ctx.message('Superposition ajoutée (piste bleue).'); }}>
+									En superposition
+								</button>
+							</div>
+						</div>
+					);
+				})}
+			</div>
+		</div>
+	);
+}
+
+// ------------------------------------------------------------------ Versions
+
+export interface VersionResume {
+	id: string;
+	numero: number;
+	source: string;
+	resume: string | null;
+	cree_le: string;
+}
+
+const NOMS_SOURCES: Record<string, string> = { ia: 'Montage IA', auto: 'Montage automatique', manuel: 'Copie', chat: 'Modifié par l’IA', restauration: 'Restauration', traduction: 'Traduction' };
+
+export function PanneauVersions({ versions, courante, onOuvrir, onRestaurer, onNouveau }: { versions: VersionResume[]; courante: string | null; onOuvrir: (id: string) => void; onRestaurer: (id: string) => void; onNouveau: () => void }) {
+	return (
+		<div className="space-y-3">
+			<button className="bouton-principal w-full" onClick={onNouveau}>
+				Nouveau montage par l’IA (brief)
+			</button>
+			<p className="text-sm text-doux">Chaque génération crée une version. Tes retouches sont enregistrées dans la version ouverte.</p>
+			<div className="space-y-2">
+				{versions.map((v) => (
+					<div key={v.id} className={`rounded-xl p-3 ${v.id === courante ? 'bg-accent/15 ring-1 ring-accent' : 'bg-surface-2'}`}>
+						<div className="flex items-center justify-between gap-2">
+							<p className="font-semibold">
+								Version {v.numero} · <span className="font-normal text-doux">{NOMS_SOURCES[v.source] ?? v.source}</span>
+							</p>
+							<span className="text-xs text-doux">{dateHeure(v.cree_le)}</span>
+						</div>
+						{v.resume && <p className="mt-1 line-clamp-2 text-sm text-doux">{v.resume}</p>}
+						{v.id !== courante && (
+							<div className="mt-2 flex gap-2">
+								<button className="rounded-lg bg-ligne px-3 py-1.5 text-sm" onClick={() => onOuvrir(v.id)}>
+									Ouvrir
+								</button>
+								<button className="rounded-lg bg-ligne px-3 py-1.5 text-sm" onClick={() => onRestaurer(v.id)}>
+									Repartir de cette version
+								</button>
+							</div>
+						)}
+					</div>
+				))}
+			</div>
+		</div>
+	);
+}
+
+// ------------------------------------------------------------------ IA : modifier en parlant
+
+const SUGGESTIONS = [
+	'Raccourcis l’intro',
+	'Musique plus énergique',
+	'Fais-en une version 30 s pour TikTok',
+	'Enlève les passages un peu flous',
+	'Ajoute un titre de lieu à chaque nouvel endroit',
+	'Termine sur le plus beau plan'
+];
+
+export function PanneauIA({ onEnvoyer, attente, dernier, onAnnulerDernier }: { onEnvoyer: (texte: string) => void; attente: boolean; dernier: { resume: string | null; source: string } | null; onAnnulerDernier: () => void }) {
+	const [texte, setTexte] = useState('');
+	return (
+		<div className="space-y-3">
+			{dernier && dernier.source === 'chat' && (
+				<div className="rounded-xl bg-surface-2 p-3 text-sm">
+					<p className="font-semibold">Dernière modification de l’IA</p>
+					<p className="mt-1 text-doux">{dernier.resume}</p>
+					<button className="mt-2 rounded-lg bg-ligne px-3 py-1.5" onClick={onAnnulerDernier}>
+						Annuler cette modification
+					</button>
+				</div>
+			)}
+			<textarea className="champ min-h-24 py-3" placeholder="Ex. : enlève le passage au resto et mets une musique plus calme" value={texte} maxLength={2000} onChange={(e) => setTexte(e.target.value)} />
+			<div className="flex flex-wrap gap-2">
+				{SUGGESTIONS.map((s) => (
+					<button key={s} className="rounded-full bg-surface-2 px-3 py-1.5 text-sm hover:bg-ligne" onClick={() => setTexte(s)}>
+						{s}
+					</button>
+				))}
+			</div>
+			<button className="bouton-principal w-full" disabled={!texte.trim() || attente} onClick={() => onEnvoyer(texte.trim())}>
+				{attente ? 'Envoi…' : 'Demander à l’IA'}
+			</button>
+			<p className="text-xs text-doux">L’IA crée une nouvelle version : tu peux toujours revenir en arrière. Compte 1 à 3 minutes.</p>
+		</div>
+	);
+}
+
+// ------------------------------------------------------------------ Traduction
+
+export function PanneauTraduire({ montage, onTraduire, attente }: { montage: Montage; onTraduire: (langues: string[]) => void; attente: boolean }) {
+	const existantes = Object.keys(montage.sous_titres.pistes);
+	const [choix, setChoix] = useState<string[]>([]);
+	const aucun = !(montage.sous_titres.pistes[montage.sous_titres.langue_origine]?.length) && !montage.textes.length;
+	return (
+		<div className="space-y-3">
+			<p className="text-sm text-doux">Traduit les sous-titres et les textes à l’écran. Langue d’origine : {LANGUES[montage.sous_titres.langue_origine] ?? montage.sous_titres.langue_origine}.</p>
+			{existantes.length > 1 && <p className="text-sm">Déjà disponibles : {existantes.map((l) => LANGUES[l] ?? l).join(', ')}</p>}
+			<div className="flex flex-wrap gap-2">
+				{Object.entries(LANGUES)
+					.filter(([k]) => k !== montage.sous_titres.langue_origine)
+					.map(([k, v]) => (
+						<button key={k} className={`min-h-10 rounded-full px-4 text-sm ${choix.includes(k) ? 'bg-accent' : 'bg-surface-2'}`} onClick={() => setChoix((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))}>
+							{v}
+						</button>
+					))}
+			</div>
+			{aucun && <p className="text-sm text-alerte">Rien à traduire : ce montage n’a ni sous-titres ni textes.</p>}
+			<button className="bouton-principal w-full" disabled={!choix.length || attente || aucun} onClick={() => onTraduire(choix)}>
+				{attente ? 'Envoi…' : 'Traduire'}
+			</button>
+			<p className="text-xs text-doux">Ensuite, choisis la langue affichée dans « Sous-titres », ou au moment d’exporter (une vidéo par langue).</p>
+		</div>
+	);
+}
+
+// ------------------------------------------------------------------ Export
+
+interface ExportInfo {
+	id: string;
+	statut: 'segments' | 'attente' | 'rendu' | 'fini' | 'erreur';
+	etape: string | null;
+	progression: number;
+	message: string | null;
+	qualite: string;
+	fps: number;
+	langue: string | null;
+	taille: number | null;
+	url: string | null;
+	cree_le: string;
+}
+
+export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, onRetirerRushes }: { projetId: string; montageId: string; montage: Montage; rushes: Record<string, Rush>; onSauver: () => Promise<void>; onRetirerRushes: () => void }) {
+	const [qualite, setQualite] = useState<'720p' | '1080p' | '4k'>('1080p');
+	const [fps, setFps] = useState(String(montage.fps));
+	const [langue, setLangue] = useState(montage.sous_titres.langue);
+	const [exports, setExports] = useState<ExportInfo[]>([]);
+	const [etape, setEtape] = useState<string | null>(null);
+	const [progres, setProgres] = useState(0);
+	const [erreur, setErreur] = useState<string | null>(null);
+	const [manquants, setManquants] = useState<{ besoins: SegmentDemande[]; exportId: string } | null>(null);
+	const choix = useRef<HTMLInputElement>(null);
+	const langues = Object.keys(montage.sous_titres.pistes);
+	const avecLocales = montage.clips.some((c) => rushes[c.rush_id]?.source === 'local');
+
+	const charger = async () => {
+		try {
+			setExports((await appel<{ exports: ExportInfo[] }>(`/projets/${projetId}/exports`)).exports);
+		} catch {
+			/* rien */
+		}
+	};
+	useEffect(() => {
+		void charger();
+	}, [projetId]);
+	const enCours = exports.some((e) => e.statut === 'attente' || e.statut === 'rendu');
+	useEffect(() => {
+		if (!enCours) return;
+		const t = setInterval(() => void charger(), 5000);
+		return () => clearInterval(t);
+	}, [enCours]);
+	// Notification quand un export se termine
+	const precedents = useRef<Record<string, string>>({});
+	useEffect(() => {
+		for (const e of exports) {
+			const avant = precedents.current[e.id];
+			if (avant && avant !== 'fini' && e.statut === 'fini') {
+				try {
+					if ('Notification' in window && Notification.permission === 'granted') new Notification('RushCut', { body: 'Ta vidéo est prête à être téléchargée.' });
+				} catch {
+					/* rien */
+				}
+				navigator.vibrate?.(200);
+			}
+			precedents.current[e.id] = e.statut;
+		}
+	}, [exports]);
+
+	async function envoyerPassages(exportId: string, segments: SegmentDemande[], fichiers: Record<string, File>) {
+		const liberer = garderEcranAllume();
+		try {
+			for (const [i, s] of segments.entries()) {
+				setEtape(`Préparation du passage ${i + 1}/${segments.length} sur ton appareil`);
+				const blob = await fabriquerSegment(fichiers[s.rush_id], s, qualite, Number(fps), (p) => setProgres((i + p * 0.6) / segments.length));
+				setEtape(`Envoi du passage ${i + 1}/${segments.length} (${taille(blob.size)})`);
+				await envoyerSegment(exportId, s.plan_id, blob, (p) => setProgres((i + 0.6 + p * 0.4) / segments.length));
+			}
+			setEtape('Lancement du rendu');
+			await appel(`/exports/${exportId}/lancer`, { method: 'POST' });
+			setEtape(null);
+			await charger();
+		} finally {
+			liberer();
+		}
+	}
+
+	async function exporter() {
+		setErreur(null);
+		try {
+			if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission().catch(() => undefined);
+			if (langue !== montage.sous_titres.langue) modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, langue } }));
+			setEtape('Enregistrement du montage');
+			await onSauver();
+			const r = await appel<{ export: ExportInfo; segments: SegmentDemande[] }>(`/projets/${projetId}/exports`, {
+				method: 'POST',
+				body: JSON.stringify({ montage_id: montageId, qualite, fps: Number(fps), langue })
+			});
+			if (!r.segments.length) {
+				setEtape(null);
+				await charger();
+				return;
+			}
+			const fichiers: Record<string, File> = {};
+			for (const s of r.segments) if (originaux.has(s.rush_id)) fichiers[s.rush_id] = originaux.get(s.rush_id)!;
+			const manque = r.segments.filter((s) => !fichiers[s.rush_id]);
+			if (manque.length) {
+				setEtape(null);
+				setManquants({ besoins: r.segments, exportId: r.export.id });
+				return;
+			}
+			await envoyerPassages(r.export.id, r.segments, fichiers);
+		} catch (e) {
+			setEtape(null);
+			setErreur(e instanceof Error ? e.message : 'L’export n’a pas pu démarrer.');
+		}
+	}
+
+	async function fichiersChoisis(liste: FileList | null) {
+		if (!liste || !manquants) return;
+		const tous = Array.from(liste);
+		const trouves = associer(tous, manquants.besoins);
+		for (const [id, f] of Object.entries(trouves)) originaux.set(id, f);
+		const fichiers: Record<string, File> = {};
+		for (const s of manquants.besoins) {
+			const f = trouves[s.rush_id] ?? originaux.get(s.rush_id);
+			if (f) fichiers[s.rush_id] = f;
+		}
+		const encore = [...new Set(manquants.besoins.filter((s) => !fichiers[s.rush_id]).map((s) => s.nom_fichier))];
+		if (encore.length) {
+			setErreur(`Il manque encore : ${encore.join(', ')}`);
+			return;
+		}
+		const m = manquants;
+		setManquants(null);
+		try {
+			await envoyerPassages(m.exportId, m.besoins, fichiers);
+		} catch (e) {
+			setEtape(null);
+			setErreur(e instanceof Error ? e.message : 'L’envoi des passages a échoué.');
+		}
+	}
+
+	const telechargerSrt = () => {
+		const lignes = montage.sous_titres.pistes[langue] ?? [];
+		const a = document.createElement('a');
+		a.href = URL.createObjectURL(new Blob([versSrt(lignes)], { type: 'application/x-subrip' }));
+		a.download = `${montage.titre || 'sous-titres'}-${langue}.srt`;
+		a.click();
+	};
+
+	const nomsManquants = manquants ? [...new Set(manquants.besoins.filter((s) => !originaux.has(s.rush_id)).map((s) => s.nom_fichier))] : [];
+
+	return (
+		<div className="space-y-4">
+			<div>
+				<Titre>Qualité</Titre>
+				<Puces valeurs={['720p', '1080p', '4k'] as const} valeur={qualite} noms={{ '720p': '720p', '1080p': '1080p (conseillé)', '4k': '4K (plus long)' }} onChange={setQualite} />
+			</div>
+			<div>
+				<Titre>Images par seconde</Titre>
+				<Puces valeurs={['24', '25', '30', '60'] as const} valeur={fps as '30'} onChange={setFps} />
+			</div>
+			{langues.length > 1 && (
+				<div>
+					<Titre>Langue des sous-titres et textes</Titre>
+					<Puces valeurs={langues} valeur={langue} noms={LANGUES} onChange={setLangue} />
+				</div>
+			)}
+			<Interrupteur libelle="Sous-titres incrustés dans la vidéo" valeur={montage.sous_titres.actif} onChange={(actif) => modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, actif } }))} />
+			{(montage.sous_titres.pistes[langue]?.length ?? 0) > 0 && (
+				<button className="bouton-secondaire w-full" onClick={telechargerSrt}>
+					Télécharger les sous-titres (.srt)
+				</button>
+			)}
+			{avecLocales && <p className="text-sm text-doux">Les vidéos d’origine sont sur ton appareil : l’app va relire seulement les passages utilisés, en pleine qualité. Garde l’app ouverte pendant cette étape.</p>}
+			{manquants ? (
+				<div className="space-y-2 rounded-2xl bg-alerte/10 p-4">
+					<p className="font-semibold">Choisis à nouveau ces vidéos d’origine :</p>
+					<ul className="list-inside list-disc text-sm">
+						{nomsManquants.map((n) => (
+							<li key={n}>{n}</li>
+						))}
+					</ul>
+					<p className="text-sm text-doux">Depuis la carte SD (Fichiers) ou Photos. Tu peux toutes les sélectionner d’un coup : l’app reconnaît les bonnes.</p>
+					<input ref={choix} type="file" accept="video/*,.mov,.mp4,.m4v" multiple className="hidden" onChange={(e) => void fichiersChoisis(e.target.files)} />
+					<button className="bouton-principal w-full" onClick={() => choix.current?.click()}>
+						Choisir les vidéos
+					</button>
+				</div>
+			) : (
+				<button className="bouton-principal w-full" disabled={Boolean(etape) || enCours} onClick={() => void exporter()}>
+					{etape ? 'Export en préparation…' : enCours ? 'Rendu en cours…' : 'Exporter en MP4'}
+				</button>
+			)}
+			{etape && (
+				<div className="space-y-1">
+					<p className="text-sm">{etape}…</p>
+					<div className="h-2 overflow-hidden rounded-full bg-surface-2">
+						<div className="h-full bg-accent transition-[width]" style={{ width: `${Math.round(progres * 100)}%` }} />
+					</div>
+				</div>
+			)}
+			{erreur && <p className="rounded-xl bg-erreur/10 p-3 text-sm text-erreur">{erreur}</p>}
+
+			{exports.length > 0 && (
+				<div className="space-y-2">
+					<Titre>Mes exports</Titre>
+					{exports.map((e) => (
+						<div key={e.id} className="rounded-xl bg-surface-2 p-3 text-sm">
+							<div className="flex items-center justify-between gap-2">
+								<span className="font-semibold">
+									{e.qualite} · {e.fps} i/s{e.langue ? ` · ${LANGUES[e.langue] ?? e.langue}` : ''}
+								</span>
+								<span className="text-xs text-doux">{dateHeure(e.cree_le)}</span>
+							</div>
+							{e.statut === 'fini' && e.url ? (
+								<>
+									<a href={e.url} className="bouton-principal mt-2 flex w-full" download>
+										Télécharger ({e.taille ? taille(e.taille) : 'MP4'})
+									</a>
+									<p className="mt-1 text-xs text-doux">Sur iPhone/iPad : ouvre la vidéo, touche Partager puis « Enregistrer la vidéo » pour la mettre dans Photos.</p>
+								</>
+							) : e.statut === 'erreur' ? (
+								<p className="mt-1 text-erreur">{e.message ?? 'Échec de l’export.'}</p>
+							) : e.statut === 'segments' ? (
+								<p className="mt-1 text-doux">En attente des passages de ton appareil.</p>
+							) : (
+								<div className="mt-2 space-y-1">
+									<p className="text-doux">{e.statut === 'attente' ? 'La machine démarre…' : `${e.etape ?? 'Rendu'} — ${Math.round(e.progression * 100)} %`}</p>
+									<div className="h-1.5 overflow-hidden rounded-full bg-ligne">
+										<div className="h-full bg-accent transition-[width]" style={{ width: `${Math.max(3, e.progression * 100)}%` }} />
+									</div>
+								</div>
+							)}
+						</div>
+					))}
+					{exports.some((e) => e.statut === 'fini') && (
+						<button className="bouton w-full bg-erreur/15 text-erreur" onClick={onRetirerRushes}>
+							J’ai ma vidéo : retirer les rushes du projet
+						</button>
+					)}
+				</div>
+			)}
+		</div>
+	);
+}

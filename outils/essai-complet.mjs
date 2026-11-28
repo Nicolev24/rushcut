@@ -12,8 +12,15 @@ const H = { authorization: 'Bearer dev' };
 const D = mkdtempSync(join(tmpdir(), 'rushcut-essai-'));
 const sansExport = process.argv.includes('--sans-export');
 
-async function appel(chemin, options = {}) {
-	const rep = await fetch(`${API}/api${chemin}`, { ...options, headers: { ...H, ...(options.headers ?? {}) } });
+async function appel(chemin, options = {}, essai = 1) {
+	let rep;
+	try {
+		rep = await fetch(`${API}/api${chemin}`, { ...options, headers: { ...H, ...(options.headers ?? {}) } });
+	} catch (e) {
+		// connexion gardée ouverte puis fermée par le serveur pendant une longue attente : on réessaie
+		if (essai < 3) return appel(chemin, options, essai + 1);
+		throw e;
+	}
 	const corps = await rep.json().catch(() => ({}));
 	if (!rep.ok) throw new Error(`${chemin} → ${rep.status} ${JSON.stringify(corps)}`);
 	return corps;

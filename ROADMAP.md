@@ -13,23 +13,48 @@
 - [x] **Préparation sur l'appareil** (demande du 28 novembre 2026 : l'envoi complet était trop long) : les originaux restent sur la carte SD / dans Photos, seule une petite copie est envoyée ; « Ouvrir la carte SD » sur ordinateur ; envoi complet gardé en secours
 - [ ] Test réel de la préparation sur l'appareil (iPad + carte SD de l'appareil photo et de la GoPro, vidéos iPhone)
 
-## Phase 2 — Montage IA v1
-- [ ] Jeton d'abonnement Claude (Pro) dans GitHub, analyse via Claude Code dans Actions
-- [ ] Transcription Whisper (sur la machine GitHub, gratuit), silences, changements de plan
-- [ ] Planches d'images compressées → analyse vision (une seule fois par rush, économe pour l'abonnement Pro)
-- [ ] Brief + réglages, schéma JSON du montage (zod) + correction automatique
-- [ ] Preview Remotion Player + musique simple
-- [ ] Export : l'appareil relit les originaux, découpe seulement les passages utilisés (sans réencodage), les envoie ; rendu final sur GitHub Actions (jusqu'en 4K)
-- [ ] Fichiers GoPro coupés en chapitres (GX01…, GX02…) recollés automatiquement
-- [ ] Effacement des rushes du projet après export
+## Phase 2 — Montage IA v1 ✅ (en test)
+- [x] Analyse une seule fois par vidéo, sur GitHub (gratuit) : transcription Whisper avec horodatage au mot, changements de plan, silences, hésitations, netteté / luminosité / mouvement, lieu (GPS → OpenStreetMap)
+- [x] Images clés en planches compressées décrites par Claude (abonnement, modèle léger) : description, lieu, action, qualité, score « moment fort », position du sujet
+- [x] Brief + modèles (vlog, reel, pro) + modèles perso enregistrables
+- [x] Plan de montage par Claude (abonnement) ou, sans abonnement, par des règles (phrases entières, sans « euh », passages flous écartés, accroche, ordre chronologique)
+- [x] Fichier de montage JSON validé (zod), versions, résumé en français, 3 musiques proposées
+- [x] Aperçu dans l'app (Remotion Player)
+- [x] Export : l'appareil relit les originaux et n'envoie que les passages utilisés ; rendu sur GitHub (720p / 1080p / 4K, 24-60 i/s) ; téléchargement ; notification si l'app est ouverte
+- [x] « Retirer les rushes du projet » après l'export
+- [ ] Brancher l'abonnement Claude (secret CLAUDE_CODE_OAUTH_TOKEN, voir Réglages de l'app) — à faire par Nicolas
+- [ ] Premier test sur un vrai vlog
 
-## Phase 3 — Éditeur timeline façon CapCut + versions
-## Phase 4 — Sous-titres + traduction
-## Phase 5 — Musique avancée, transitions, effets, looks
-## Phase 6 — Chat de modification, modèles de brief, recadrage auto, finitions
+## Phase 3 — Éditeur timeline façon CapCut ✅ (en test)
+- [x] Aperçu en haut, timeline au milieu (tête de lecture au centre, glisser pour se déplacer, pincer pour zoomer), barre d'outils en bas, thème sombre
+- [x] Pistes : vidéo principale, superposition (B-roll), textes, sous-titres, musique
+- [x] Couper (ciseaux / touche S), rogner en glissant les poignées, déplacer avant/après, supprimer, dupliquer, vitesse 0,25× à 4×, volume, remplacer par un autre rush, ajouter depuis la bibliothèque, superposition
+- [x] Annuler / rétablir (100 pas), sauvegarde automatique, versions (ouvrir, repartir d'une version)
+
+## Phase 4 — Sous-titres et traduction ✅ (en test)
+- [x] Sous-titres automatiques depuis la transcription, modifiables (texte et timing), refaits automatiquement quand on change les plans
+- [x] Styles : classique, mot par mot surligné (TikTok), gros centré, encadré + police, couleur, surlignage, contour, taille, position
+- [x] Traduction (Claude, abonnement) des sous-titres et des textes à l'écran ; une vidéo par langue à l'export ; fichier .srt
+
+## Phase 5 — Musique, transitions, effets, looks ✅ (en test)
+- [x] Bibliothèque « Musiques » : tempo, temps forts, énergie et ambiance détectés dans le navigateur (gratuit), ambiances modifiables, écoute
+- [x] Musique : changer en 1 clic, volume, fondus, baisse automatique pendant la parole (ducking), coupes calées sur le rythme
+- [x] Transitions : coupe, fondu, fondu au noir, glissement, zoom, whip pan, flash, flou
+- [x] Effets : zoom avant/arrière, Ken Burns, punch-in, secousse, glitch, flash
+- [x] Looks : naturel, cinématique, chaud, voyage, froid, noir et blanc, vintage + luminosité, contraste, saturation, température (général ou par plan)
+- [x] Textes animés : titre, lieu, date, légende, gros texte, chapitre ; animations fondu, glisse, pop, machine à écrire, zoom ; 6 polices libres hébergées dans l'app
+
+## Phase 6 — Chat, modèles, recadrage, finitions ✅ (en test)
+- [x] Panneau « IA » : modifier le montage en écrivant (nouvelle version, annulable en 1 clic), suggestions
+- [x] Modèles de brief + modèles perso
+- [x] Changement de format avec recadrage automatique sur le sujet (+ réglage manuel du cadrage par plan)
+- [x] Réglages : comment brancher l'abonnement Claude
+- [ ] Fichiers GoPro coupés en chapitres (GX01…, GX02…) recollés automatiquement
+- [ ] Notifications sur le téléphone quand l'app est fermée (aujourd'hui : notification seulement si l'app est ouverte)
 
 ## Limites connues (choix du 0 €)
 - En envoi complet (secours), l'original est remplacé par une version 1080p après conversion.
-- Préparation d'un rush ≈ 2 fois sa durée (machines GitHub à 4 cœurs), plusieurs rushes en parallèle.
+- Rendu de l'export sur GitHub : environ 1 à 2 fois la durée de la vidéo en 1080p, nettement plus en 4K.
+- Sans l'abonnement Claude branché : montage par règles (pas de description des images, pas de chat ni de traduction).
 - Sur iPad, la préparation s'arrête si on quitte l'app ; il suffit de re-choisir les vidéos.
 - Safari sur iPad ne mémorise pas un dossier : à l'export, il faudra re-choisir les vidéos (l'app les reconnaît par nom et taille).

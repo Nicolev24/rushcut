@@ -48,11 +48,19 @@ export default function Projets() {
 					</div>
 					<h1 className="text-2xl font-bold">Mes projets</h1>
 				</div>
-				{!MODE_DEV && (
-					<button className="bouton-icone" onClick={() => seDeconnecter()} aria-label="Se déconnecter" title="Se déconnecter">
-						<Sortie />
+				<div className="flex gap-2">
+					<button className="bouton-secondaire min-h-11 px-4" onClick={() => aller('/musiques')}>
+						♪ Musiques
 					</button>
-				)}
+					<button className="bouton-secondaire min-h-11 px-4" onClick={() => aller('/reglages')}>
+						Réglages
+					</button>
+					{!MODE_DEV && (
+						<button className="bouton-icone" onClick={() => seDeconnecter()} aria-label="Se déconnecter" title="Se déconnecter">
+							<Sortie />
+						</button>
+					)}
+				</div>
 			</header>
 
 			{erreur && <p className="mb-4 rounded-2xl bg-erreur/10 px-4 py-3 text-erreur">{erreur}</p>}
