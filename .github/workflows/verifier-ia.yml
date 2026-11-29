@@ -1,0 +1,22 @@
+# Vérifie que l'abonnement Claude est bien branché (à lancer à la main). N'affiche que « OK » ou un échec.
+name: Vérifier l'IA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Installer Claude Code
+        run: npm install -g @anthropic-ai/claude-code > /dev/null
+      - name: Une question à Claude (abonnement)
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then echo "::error::Secret CLAUDE_CODE_OAUTH_TOKEN absent"; exit 1; fi
+          case "$CLAUDE_CODE_OAUTH_TOKEN" in sk-ant-oat*) echo "Jeton d'abonnement reconnu." ;; *) echo "::warning::Ce n'est pas un jeton d'abonnement (sk-ant-oat…)" ;; esac
+          unset ANTHROPIC_API_KEY
+          R=$(echo "Réponds uniquement par le mot OK." | claude -p --model haiku --output-format json --tools "" --no-session-persistence)
+          echo "$R" | python3 -c 'import json,sys;d=json.load(sys.stdin);print("Réponse :", str(d.get("result",""))[:50]);sys.exit(1 if d.get("is_error") else 0)'
