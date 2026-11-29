@@ -24,14 +24,12 @@ console.log(`${cands.length} passages, brief de ${briefTexte.length} caractères
 
 const schema = { type: 'object', properties: { ok: { type: 'string' } }, required: ['ok'] };
 const fin = '\n\nPour ce test, réponds seulement ok = "oui".';
-const variantes: [string, string, string][] = [
-	['complet', MANUEL_MONTEUR, `## Brief\n${briefTexte}\n\n## Dérushage\n${complet}${fin}`],
-	['sans le brief', MANUEL_MONTEUR, `## Dérushage\n${complet}${fin}`],
-	['sans la parole', MANUEL_MONTEUR, `## Brief\n${briefTexte}\n\n## Dérushage\n${sansParole}${fin}`],
-	['sans les images', MANUEL_MONTEUR, `## Brief\n${briefTexte}\n\n## Dérushage\n${sansImages}${fin}`],
-	['brief seul', MANUEL_MONTEUR, `## Brief\n${briefTexte}${fin}`],
-	['système court', 'Tu es un monteur vidéo. Réponds en JSON.', `## Brief\n${briefTexte}\n\n## Dérushage\n${complet}${fin}`]
-];
+const COURT = 'Tu es le monteur vidéo professionnel de Nicolas. Tu réponds uniquement en JSON, en français.';
+const variantes: [string, string, string][] = [];
+for (let k = 1; k <= 3; k++) {
+	variantes.push([`manuel en système #${k}`, MANUEL_MONTEUR, `## Brief\n${briefTexte}\n\n## Dérushage\n${complet}${fin}`]);
+	variantes.push([`système court + manuel dans la demande #${k}`, COURT, `## Ton manuel de travail\n${MANUEL_MONTEUR}\n\n## Brief\n${briefTexte}\n\n## Dérushage\n${complet}${fin}`]);
+}
 for (const [nom, systeme, prompt] of variantes) {
 	try {
 		await claudeJson({ systeme, prompt, schema, modele: 'sonnet', delaiMs: 180000 });
@@ -40,6 +38,8 @@ for (const [nom, systeme, prompt] of variantes) {
 		console.log(`${nom} : REFUSÉ (${(e as Error).message.includes('safeguards') ? 'filtre de sécurité' : 'autre erreur'})`);
 	}
 }
+console.log('fin du test');
+process.exit(0);
 // Parole : quels rushes ?
 for (const [i, r] of rushes.entries()) {
 	const t = cands.filter((c) => c.rush_id === r.id && c.type === 'parole').map((c) => c.texte).join(' ');
