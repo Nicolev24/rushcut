@@ -554,7 +554,7 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 				let analyse: Record<string, any> | null = null;
 				if (r.cle_analyse) {
 					const o = await env.FICHIERS.get(r.cle_analyse);
-					analyse = o ? parse(await o.text(), null) : null;
+					analyse = o ? parse<Record<string, any> | null>(await o.text(), null) : null;
 				}
 				infosRushes.push({
 					n: ids.indexOf(r.id),
