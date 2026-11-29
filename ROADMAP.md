@@ -52,6 +52,14 @@
 - [ ] Fichiers GoPro coupés en chapitres (GX01…, GX02…) recollés automatiquement
 - [ ] Notifications sur le téléphone quand l'app est fermée (aujourd'hui : notification seulement si l'app est ouverte)
 
+## Retours du 29 novembre 2026 ✅ (en test)
+- [x] Plantage après le choix des passages par l'IA corrigé (sous-titre à un temps négatif) + repli automatique sur les règles
+- [x] IA « vrai monteur » : manuel de règles de montage (REGLES_MONTAGE.md), réflexion avant de choisir, plans de coupe sur la parole, son d'ambiance, anti « montage IA »
+- [x] Garde-fous : jamais de coupe dans un mot, coupes sur les pauses, pas de « euh » en début de plan
+- [x] Import rapide : son + images clés en quelques secondes ; aperçu avec la vidéo d'origine ; petite copie en arrière-plan
+- [x] Design refait façon CapCut : barre d'outils toujours visible (contextuelle quand on touche un élément), réglages en feuille par-dessus la timeline, iPad à l'horizontale en 2 colonnes, marges des écrans corrigées (encoche / barre du bas)
+- [x] Nouvelles fonctions : voix off enregistrée dans l'app (musique baissée automatiquement), fond flou pour les vidéos verticales, arrêt sur image, préréglages d'export (YouTube, Reel/TikTok, LinkedIn), réduction du bruit et du vent à l'export
+
 ## Limites connues (choix du 0 €)
 - En envoi complet (secours), l'original est remplacé par une version 1080p après conversion.
 - Rendu de l'export sur GitHub : environ 1 à 2 fois la durée de la vidéo en 1080p, nettement plus en 4K.

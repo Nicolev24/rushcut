@@ -236,12 +236,14 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 			await supprimerDossier(env, `projets/${projet.id}/`);
 			const { results: exps } = await env.DB.prepare('select id from exports where projet_id = ?').bind(projet.id).all<{ id: string }>();
 			for (const e of exps) await supprimerDossier(env, `exports/${e.id}/`);
+			await supprimerDossier(env, `voix/${projet.id}/`);
 			await env.DB.batch([
 				env.DB.prepare('delete from parts where rush_id in (select id from rushes where projet_id = ?)').bind(projet.id),
 				env.DB.prepare('delete from rushes where projet_id = ?').bind(projet.id),
 				env.DB.prepare('delete from montages where projet_id = ?').bind(projet.id),
 				env.DB.prepare('delete from generations where projet_id = ?').bind(projet.id),
 				env.DB.prepare('delete from exports where projet_id = ?').bind(projet.id),
+				env.DB.prepare('delete from sons where projet_id = ?').bind(projet.id),
 				env.DB.prepare('delete from projets where id = ?').bind(projet.id)
 			]);
 			return json({ ok: true });

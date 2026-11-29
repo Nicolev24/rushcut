@@ -5,7 +5,7 @@ import { aller } from '../navigation';
 export default function Reglages() {
 	return (
 		<main className="mx-auto max-w-2xl px-4 pb-16 sm:px-6">
-			<header className="flex items-center gap-3 py-5">
+			<header className="haut-sur flex items-center gap-3 pb-5">
 				<button className="bouton-icone shrink-0" onClick={() => aller('/')} aria-label="Retour">
 					<Retour />
 				</button>

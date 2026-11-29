@@ -54,6 +54,10 @@ export const Clip = z
 		effets: z.array(Effet).max(4).default([]),
 		look: Look.optional(), // filtre propre au plan (sinon le look général)
 		cadrage: Cadrage.default(Cadrage.parse({})),
+		/** remplir = recadrer pour remplir l'image ; flou = vidéo entière sur fond flou ; noir = bandes noires. */
+		fond: z.enum(['remplir', 'flou', 'noir']).default('remplir'),
+		/** Arrêt sur image : l'image d'entrée reste figée pendant toute la durée du plan. */
+		gel: z.boolean().default(false),
 		note: z.string().max(300).optional()
 	})
 	.refine((c) => c.sortie - c.entree >= 0.2, { message: 'Plan trop court (0,2 s minimum)' });
@@ -127,6 +131,18 @@ export const Musique = z.object({
 });
 export type Musique = z.infer<typeof Musique>;
 
+/** Voix off (enregistrée dans l'app) ou autre son posé à un moment précis. */
+export const Son = z.object({
+	id,
+	son_id: id,
+	debut: secondes,
+	entree: secondes.default(0),
+	duree: z.number().min(0.2).max(36000),
+	volume: z.number().min(0).max(2).default(1),
+	nom: z.string().max(80).default('Voix off')
+});
+export type Son = z.infer<typeof Son>;
+
 export const Montage = z.object({
 	version: z.literal(1).default(1),
 	titre: z.string().max(120).default('Mon montage'),
@@ -137,6 +153,7 @@ export const Montage = z.object({
 	textes: z.array(Texte).max(200).default([]),
 	sous_titres: SousTitres.default(SousTitres.parse({})),
 	musiques: z.array(Musique).max(20).default([]),
+	sons: z.array(Son).max(100).default([]),
 	look: Look.default(Look.parse({})),
 	/** Moments de parole dans le montage (pour baisser la musique) — recalculés automatiquement. */
 	parole: z.array(z.tuple([secondes, secondes])).max(2000).default([]),

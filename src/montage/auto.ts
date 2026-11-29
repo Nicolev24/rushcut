@@ -333,6 +333,9 @@ export function construireMontage(e: Entrees): Resultat {
 			transition,
 			effets,
 			cadrage: { x: sujet?.sujet_x ?? 0.5, y: sujet?.sujet_y ?? 0.5, zoom: 1 },
+			// Vidéo verticale dans un montage horizontal (ou l'inverse) : entière, sur fond flou.
+			fond: p.rush.orientation === 'portrait' && brief.format === '16:9' ? 'flou' : 'remplir',
+			gel: false,
 			note: p.ia?.raison
 		});
 		t += sortie - entree - (transition ? Math.min(transition.duree, 0.4 * (sortie - entree)) : 0);

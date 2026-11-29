@@ -1,5 +1,7 @@
 // Panneaux d'outils de l'éditeur (montage, audio, texte, sous-titres, effets, filtres, transitions, format).
-import type { Rush } from '../../api';
+import { useEffect, useRef, useState } from 'react';
+import { appel, type Rush } from '../../api';
+import { jetonActuel } from '../../auth';
 import { ajouterTexte, calerSurBeats, changerFormat, deplacerClip, dupliquerClip, effetsSurBeats, recadrageAuto, supprimerClip } from '../../editeur/actions';
 import { modifier, nid, selectionner, useEditeur } from '../../editeur/etat';
 import { rafraichirParole } from '../../montage/auto';
@@ -41,7 +43,12 @@ export interface Contexte {
 	alternatives: { id: string; nom: string }[];
 	ouvrir: (panneau: string) => void;
 	aller: (t: number) => void;
+	lire: () => void;
+	pause: () => void;
 	message: (m: string) => void;
+	projetId: string;
+	sons: { id: string; nom: string; duree: number | null; url: string }[];
+	rechargerSons: () => Promise<void>;
 }
 
 export const NOMS_TRANSITIONS: Record<string, string> = { coupe: 'Coupe franche', fondu: 'Fondu', fondu_noir: 'Fondu au noir', glissement: 'Glissement', zoom: 'Zoom', whip: 'Whip pan', flash: 'Flash', flou: 'Flou' };
@@ -84,25 +91,6 @@ export function PanneauMontage({ ctx }: { ctx: Contexte }) {
 	const dureeRush = rush?.metadonnees?.duree ?? clip.sortie;
 	return (
 		<div className="space-y-4">
-			<div className="flex gap-1 overflow-x-auto pb-1">
-				<Outil icone={Ic.ciseaux} libelle="Couper" onClick={couper} />
-				<Outil icone={Ic.dupliquer} libelle="Dupliquer" onClick={() => modifier((m) => dupliquerClip(m, clip.id, () => nid('c')), { plans: true })} />
-				<Outil icone={Ic.gauche} libelle="Avant" onClick={() => modifier((m) => deplacerClip(m, clip.id, -1), { plans: true })} />
-				<Outil icone={Ic.droite} libelle="Après" onClick={() => modifier((m) => deplacerClip(m, clip.id, 1), { plans: true })} />
-				<Outil icone={Ic.remplacer} libelle="Remplacer" onClick={() => ctx.ouvrir('bibliotheque')} />
-				<Outil icone={Ic.effets} libelle="Effets" onClick={() => ctx.ouvrir('effets')} />
-				<Outil icone={Ic.filtre} libelle="Filtre" onClick={() => ctx.ouvrir('filtres')} />
-				<Outil icone={Ic.transition} libelle="Transition" onClick={() => ctx.ouvrir('transitions')} />
-				<Outil
-					icone={Ic.poubelle}
-					libelle="Supprimer"
-					danger
-					onClick={() => {
-						modifier((m) => supprimerClip(m, clip.id), { plans: true });
-						selectionner(null);
-					}}
-				/>
-			</div>
 			<Curseur libelle="Vitesse" valeur={clip.vitesse} min={0.25} max={4} pas={0.05} format={(v) => `${v.toFixed(2).replace(/\.?0+$/, '')}×`} onChange={(v) => majClip(clip.id, { vitesse: v }, `vit-${clip.id}`, true)} />
 			<div className="flex flex-wrap gap-2">
 				{[0.25, 0.5, 1, 1.5, 2, 4].map((v) => (
@@ -116,13 +104,138 @@ export function PanneauMontage({ ctx }: { ctx: Contexte }) {
 				<Curseur libelle="Début dans la vidéo" valeur={clip.entree} min={0} max={Math.max(0, clip.sortie - 0.25)} pas={0.05} format={(v) => `${v.toFixed(1)} s`} onChange={(v) => majClip(clip.id, { entree: v }, `ent-${clip.id}`, true)} />
 				<Curseur libelle="Fin dans la vidéo" valeur={clip.sortie} min={clip.entree + 0.25} max={dureeRush} pas={0.05} format={(v) => `${v.toFixed(1)} s`} onChange={(v) => majClip(clip.id, { sortie: v }, `sor-${clip.id}`, true)} />
 			</div>
-			<div className="space-y-2 rounded-2xl bg-surface-2 p-3">
-				<Titre>Cadrage</Titre>
-				<Curseur libelle="Zoom" valeur={clip.cadrage.zoom} min={1} max={3} pas={0.05} format={(v) => `${v.toFixed(2)}×`} onChange={(v) => majClip(clip.id, { cadrage: { ...clip.cadrage, zoom: v } }, `zc-${clip.id}`)} />
-				<Curseur libelle="Gauche ↔ droite" valeur={clip.cadrage.x} min={0} max={1} format={pct} onChange={(v) => majClip(clip.id, { cadrage: { ...clip.cadrage, x: v } }, `xc-${clip.id}`)} />
-				<Curseur libelle="Haut ↕ bas" valeur={clip.cadrage.y} min={0} max={1} format={pct} onChange={(v) => majClip(clip.id, { cadrage: { ...clip.cadrage, y: v } }, `yc-${clip.id}`)} />
-			</div>
 			{clip.note && <p className="text-sm text-doux">💡 Choix de l’IA : {clip.note}</p>}
+		</div>
+	);
+}
+
+// ------------------------------------------------------------------ Cadrage et fond
+
+export function PanneauCadrage({ ctx }: { ctx: Contexte }) {
+	const sel = useEditeur((e) => e.selection);
+	const analyses = useEditeur((e) => e.analyses);
+	const clip = sel?.type === 'clip' ? ctx.montage.clips.find((c) => c.id === sel.id) : undefined;
+	if (!clip)
+		return (
+			<div className="space-y-3">
+				<p className="text-sm text-doux">Touche un plan pour régler son cadrage.</p>
+				<button className="bouton-secondaire w-full" onClick={() => { modifier((m) => recadrageAuto(m, analyses)); ctx.message('Tous les plans sont recadrés sur leur sujet.'); }}>
+					Recadrer tous les plans sur leur sujet
+				</button>
+			</div>
+		);
+	return (
+		<div className="space-y-4">
+			<div>
+				<Titre>Remplissage de l’image</Titre>
+				<Puces
+					valeurs={['remplir', 'flou', 'noir'] as const}
+					valeur={clip.fond}
+					noms={{ remplir: 'Remplir (recadrer)', flou: 'Entière sur fond flou', noir: 'Entière, bandes noires' }}
+					onChange={(fond) => majClip(clip.id, { fond })}
+				/>
+				<p className="mt-2 text-xs text-doux">« Fond flou » est idéal pour une vidéo verticale dans un montage horizontal.</p>
+			</div>
+			<Curseur libelle="Zoom" valeur={clip.cadrage.zoom} min={1} max={3} pas={0.05} format={(v) => `${v.toFixed(2)}×`} onChange={(v) => majClip(clip.id, { cadrage: { ...clip.cadrage, zoom: v } }, `zc-${clip.id}`)} />
+			<Curseur libelle="Gauche ↔ droite" valeur={clip.cadrage.x} min={0} max={1} format={pct} onChange={(v) => majClip(clip.id, { cadrage: { ...clip.cadrage, x: v } }, `xc-${clip.id}`)} />
+			<Curseur libelle="Haut ↕ bas" valeur={clip.cadrage.y} min={0} max={1} format={pct} onChange={(v) => majClip(clip.id, { cadrage: { ...clip.cadrage, y: v } }, `yc-${clip.id}`)} />
+			<button className="bouton-secondaire w-full" onClick={() => majClip(clip.id, { cadrage: { x: 0.5, y: 0.5, zoom: 1 }, fond: 'remplir' })}>
+				Réinitialiser
+			</button>
+		</div>
+	);
+}
+
+// ------------------------------------------------------------------ Voix off
+
+export function PanneauVoix({ ctx }: { ctx: Contexte }) {
+	const sel = useEditeur((e) => e.selection);
+	const [enregistre, setEnregistre] = useState(false);
+	const [secondes, setSecondes] = useState(0);
+	const [envoi, setEnvoi] = useState(false);
+	const [avecVideo, setAvecVideo] = useState(true);
+	const rec = useRef<{ mr: MediaRecorder; morceaux: Blob[]; debut: number; t0: number; flux: MediaStream } | null>(null);
+	const voix = sel?.type === 'son' ? ctx.montage.sons.find((v) => v.id === sel.id) : undefined;
+
+	useEffect(() => {
+		if (!enregistre) return;
+		const i = setInterval(() => rec.current && setSecondes((Date.now() - rec.current.t0) / 1000), 200);
+		return () => clearInterval(i);
+	}, [enregistre]);
+
+	async function demarrer() {
+		try {
+			const flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+			const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported(t)) ?? '';
+			const mr = new MediaRecorder(flux, type ? { mimeType: type } : undefined);
+			const morceaux: Blob[] = [];
+			mr.ondataavailable = (e) => e.data.size && morceaux.push(e.data);
+			rec.current = { mr, morceaux, debut: ctx.temps, t0: Date.now(), flux };
+			mr.start(250);
+			setSecondes(0);
+			setEnregistre(true);
+			if (avecVideo) ctx.lire();
+		} catch {
+			ctx.message('Micro inaccessible : autorise le micro pour RushCut dans les réglages de l’appareil.');
+		}
+	}
+
+	async function arreter() {
+		const r = rec.current;
+		if (!r) return;
+		ctx.pause();
+		const fin = new Promise<void>((ok) => (r.mr.onstop = () => ok()));
+		r.mr.stop();
+		await fin;
+		r.flux.getTracks().forEach((t) => t.stop());
+		setEnregistre(false);
+		const duree = (Date.now() - r.t0) / 1000;
+		const blob = new Blob(r.morceaux, { type: r.mr.mimeType || 'audio/mp4' });
+		if (duree < 0.5 || !blob.size) return;
+		setEnvoi(true);
+		try {
+			const nom = `Voix off ${ctx.sons.length + 1}`;
+			const { id } = await appel<{ id: string }>(`/projets/${ctx.projetId}/sons`, { method: 'POST', body: JSON.stringify({ nom, taille: blob.size, type: blob.type, duree }) });
+			const jeton = await jetonActuel();
+			const rep = await fetch(`/api/sons/${id}/fichier`, { method: 'PUT', body: blob, headers: { 'content-type': blob.type, ...(jeton ? { authorization: `Bearer ${jeton}` } : {}) } });
+			if (!rep.ok) throw new Error();
+			await ctx.rechargerSons();
+			const sid = nid('v');
+			modifier((m) => ({ ...m, sons: [...m.sons, { id: sid, son_id: id, debut: r.debut, entree: 0, duree, volume: 1, nom }] }));
+			selectionner({ type: 'son', id: sid });
+			ctx.message('Voix off ajoutée : la musique baisse automatiquement pendant qu’elle joue.');
+		} catch {
+			ctx.message('L’enregistrement n’a pas pu être envoyé. Réessaie.');
+		} finally {
+			setEnvoi(false);
+		}
+	}
+
+	const majVoix = (champs: Partial<NonNullable<typeof voix>>, fusion?: string) => voix && modifier((m) => ({ ...m, sons: m.sons.map((v) => (v.id === voix.id ? { ...v, ...champs } : v)) }), { fusion });
+
+	return (
+		<div className="space-y-4">
+			<p className="text-sm text-doux">Place la tête de lecture là où ta voix doit commencer, puis enregistre. Tu entends la vidéo pendant que tu parles (mets des écouteurs).</p>
+			<Interrupteur libelle="Lire la vidéo pendant l’enregistrement" valeur={avecVideo} onChange={setAvecVideo} />
+			{enregistre ? (
+				<button className="bouton w-full bg-erreur text-white" onClick={() => void arreter()}>
+					■ Arrêter ({secondes.toFixed(0)} s)
+				</button>
+			) : (
+				<button className="bouton-principal w-full" disabled={envoi} onClick={() => void demarrer()}>
+					{envoi ? 'Envoi…' : '● Enregistrer ma voix'}
+				</button>
+			)}
+			{voix && (
+				<div className="space-y-3 rounded-2xl bg-surface-2 p-3">
+					<Titre>{voix.nom}</Titre>
+					<Curseur libelle="Volume" valeur={voix.volume} min={0} max={2} pas={0.05} format={pct} onChange={(volume) => majVoix({ volume }, `vv-${voix.id}`)} />
+					<button className="bouton-secondaire w-full" onClick={() => majVoix({ debut: Math.max(0, ctx.temps) })}>
+						Placer à la tête de lecture
+					</button>
+				</div>
+			)}
+			{!voix && ctx.montage.sons.length > 0 && <p className="text-sm text-doux">Touche une voix off (piste rose) pour la régler.</p>}
 		</div>
 	);
 }

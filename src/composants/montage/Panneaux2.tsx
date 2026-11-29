@@ -192,6 +192,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 	const [qualite, setQualite] = useState<'720p' | '1080p' | '4k'>('1080p');
 	const [fps, setFps] = useState(String(montage.fps));
 	const [langue, setLangue] = useState(montage.sous_titres.langue);
+	const [debruitage, setDebruitage] = useState(false);
 	const [exports, setExports] = useState<ExportInfo[]>([]);
 	const [etape, setEtape] = useState<string | null>(null);
 	const [progres, setProgres] = useState(0);
@@ -261,7 +262,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 			await onSauver();
 			const r = await appel<{ export: ExportInfo; segments: SegmentDemande[] }>(`/projets/${projetId}/exports`, {
 				method: 'POST',
-				body: JSON.stringify({ montage_id: montageId, qualite, fps: Number(fps), langue })
+				body: JSON.stringify({ montage_id: montageId, qualite, fps: Number(fps), langue, debruitage })
 			});
 			if (!r.segments.length) {
 				setEtape(null);
@@ -318,8 +319,32 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 
 	const nomsManquants = manquants ? [...new Set(manquants.besoins.filter((s) => !originaux.has(s.rush_id)).map((s) => s.nom_fichier))] : [];
 
+	const preregler = (p: string) => {
+		const r: Record<string, { q: '720p' | '1080p' | '4k'; f: string; format: Montage['format'] }> = {
+			youtube: { q: '1080p', f: '30', format: '16:9' },
+			youtube4k: { q: '4k', f: '30', format: '16:9' },
+			reel: { q: '1080p', f: '30', format: '9:16' },
+			linkedin: { q: '1080p', f: '30', format: montage.format === '16:9' ? '1:1' : montage.format }
+		};
+		const x = r[p];
+		setQualite(x.q);
+		setFps(x.f);
+		if (x.format !== montage.format) {
+			modifier((m) => ({ ...m, format: x.format }));
+		}
+	};
+
 	return (
 		<div className="space-y-4">
+			<div>
+				<Titre>Préréglage</Titre>
+				<Puces
+					valeurs={['youtube', 'youtube4k', 'reel', 'linkedin'] as const}
+					valeur={null}
+					noms={{ youtube: 'YouTube 1080p', youtube4k: 'YouTube 4K', reel: 'Reel / TikTok / Shorts', linkedin: 'LinkedIn' }}
+					onChange={preregler}
+				/>
+			</div>
 			<div>
 				<Titre>Qualité</Titre>
 				<Puces valeurs={['720p', '1080p', '4k'] as const} valeur={qualite} noms={{ '720p': '720p', '1080p': '1080p (conseillé)', '4k': '4K (plus long)' }} onChange={setQualite} />
@@ -334,6 +359,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 					<Puces valeurs={langues} valeur={langue} noms={LANGUES} onChange={setLangue} />
 				</div>
 			)}
+			<Interrupteur libelle="Réduire le bruit de fond et le vent" valeur={debruitage} onChange={setDebruitage} />
 			<Interrupteur libelle="Sous-titres incrustés dans la vidéo" valeur={montage.sous_titres.actif} onChange={(actif) => modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, actif } }))} />
 			{(montage.sous_titres.pistes[langue]?.length ?? 0) > 0 && (
 				<button className="bouton-secondaire w-full" onClick={telechargerSrt}>

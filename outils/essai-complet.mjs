@@ -107,7 +107,17 @@ console.log('chat sans abonnement :', gc.statut, '—', gc.message);
 if (gc.statut !== 'erreur' || !/abonnement Claude/.test(gc.message)) throw new Error('le chat aurait dû demander l’abonnement');
 
 if (!sansExport) {
-	const { export: ex, segments } = await post(`/projets/${projet.id}/exports`, { montage_id: courant.id, qualite: '720p', fps: 30 });
+	// Retouches comme dans l'éditeur : fond flou, arrêt sur image, voix off.
+	const voix = join(D, 'voix.m4a');
+	ff('-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=44100', '-t', '3', '-c:a', 'aac', voix);
+	const { id: sonId } = await post(`/projets/${projet.id}/sons`, { nom: 'Voix off 1', taille: statSync(voix).size, type: 'audio/mp4', duree: 3 });
+	await put(`/sons/${sonId}/fichier`, voix, 'audio/mp4');
+	const m = courant.montage;
+	m.clips[0].fond = 'flou';
+	if (m.clips[1]) m.clips[1].gel = true;
+	m.sons = [{ id: 'v1', son_id: sonId, debut: 2, entree: 0, duree: 3, volume: 1, nom: 'Voix off 1' }];
+	await appel(`/montages/${courant.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ montage: m }) });
+	const { export: ex, segments } = await post(`/projets/${projet.id}/exports`, { montage_id: courant.id, qualite: '720p', fps: 30, debruitage: true });
 	console.log('passages à envoyer :', segments.length);
 	for (const s of segments) {
 		const r = rushes.find((x) => x.id === s.rush_id);

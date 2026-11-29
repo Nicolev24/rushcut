@@ -16,7 +16,7 @@ export default function Connexion() {
 	}
 
 	return (
-		<main className="grid min-h-dvh place-items-center px-6">
+		<main className="haut-sur bas-sur grid min-h-dvh place-items-center px-6">
 			<form onSubmit={envoyer} className="w-full max-w-sm space-y-4">
 				<div className="mb-8 flex flex-col items-center gap-3 text-center">
 					<div className="grid size-16 place-items-center rounded-3xl bg-accent text-white">

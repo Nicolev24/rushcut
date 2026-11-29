@@ -33,6 +33,7 @@ interface LigneExport {
 	cle_resultat: string | null;
 	taille: number | null;
 	montage_json: string | null;
+	options?: string | null;
 	cree_le: string;
 	maj_le: string;
 }
@@ -238,7 +239,7 @@ export async function routesAppPhase2(req: Request, env: Env, url: URL, chemin: 
 			return json({ exports: await Promise.all(l.map((e) => exportPublic(env, e, url.origin))) });
 		}
 		if (m === 'POST') {
-			const c = (await req.json()) as { montage_id: string; qualite?: string; fps?: number; langue?: string };
+			const c = (await req.json()) as { montage_id: string; qualite?: string; fps?: number; langue?: string; debruitage?: boolean };
 			const ligne = await un<LigneMontage>(env, 'select * from montages where id = ? and projet_id = ?', c.montage_id, projet.id);
 			if (!ligne) throw new ErreurHttp(404, "Cette version du montage n'existe plus.");
 			const montage = Montage.parse(JSON.parse(ligne.json));
@@ -248,9 +249,9 @@ export async function routesAppPhase2(req: Request, env: Env, url: URL, chemin: 
 			const id = nouvelId();
 			const t = maintenant();
 			await env.DB.prepare(
-				'insert into exports (id, projet_id, montage_id, statut, etape, qualite, fps, langue, montage_json, cree_le, maj_le) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+				'insert into exports (id, projet_id, montage_id, statut, etape, qualite, fps, langue, montage_json, options, cree_le, maj_le) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
 			)
-				.bind(id, projet.id, ligne.id, 'segments', 'segments', qualite, fps, c.langue ?? null, JSON.stringify({ ...montage, fps }), t, t)
+				.bind(id, projet.id, ligne.id, 'segments', 'segments', qualite, fps, c.langue ?? null, JSON.stringify({ ...montage, fps }), JSON.stringify({ debruitage: Boolean(c.debruitage) }), t, t)
 				.run();
 			// Les passages à fournir par l'appareil : plans tirés de vidéos restées sur l'appareil.
 			const rushes = await tous<{ id: string; nom_fichier: string; taille: number; source: string; cle_travail: string | null }>(
@@ -390,6 +391,41 @@ export async function routesAppPhase2(req: Request, env: Env, url: URL, chemin: 
 		if (!p[2] && m === 'GET') {
 			const x = await un<Record<string, unknown>>(env, 'select * from musiques where id = ?', mu.id);
 			return json({ musique: { ...x, ambiances: parse(String(x!.ambiances), []), beats: parse(String(x!.beats), []) } });
+		}
+	}
+
+	// ---- Voix off (enregistrées dans l'app)
+	if ((p = /^\/projets\/([a-z0-9]+)\/sons$/.exec(chemin))) {
+		const projet = await exigerProjet(env, p[1]);
+		if (m === 'GET') {
+			const l = await tous<{ id: string; nom: string; cle: string; duree: number | null }>(env, 'select id, nom, cle, duree from sons where projet_id = ? order by cree_le', projet.id);
+			const secret = await secretDesLiens(env);
+			return json({ sons: await Promise.all(l.map(async (x) => ({ id: x.id, nom: x.nom, duree: x.duree, url: await lienSigne(secret, x.cle, DUREE_LIEN) }))) });
+		}
+		if (m === 'POST') {
+			const c = (await req.json()) as { nom?: string; taille?: number; type?: string; duree?: number };
+			if (!(Number(c.taille) > 0) || Number(c.taille) > MAX_DIRECT) throw new ErreurHttp(400, 'Enregistrement trop long.');
+			const id = nouvelId();
+			const ext = /mp4|m4a|aac/.test(c.type ?? '') ? 'm4a' : /ogg/.test(c.type ?? '') ? 'ogg' : 'webm';
+			await env.DB.prepare('insert into sons (id, projet_id, nom, cle, type_mime, taille, duree, cree_le) values (?, ?, ?, ?, ?, ?, ?, ?)')
+				.bind(id, projet.id, (c.nom ?? 'Voix off').slice(0, 80), `voix/${projet.id}/${id}.${ext}`, c.type ?? null, Number(c.taille), c.duree ?? null, maintenant())
+				.run();
+			return json({ id }, 201);
+		}
+	}
+	if ((p = /^\/sons\/([a-z0-9]+)(\/fichier)?$/.exec(chemin))) {
+		const so = await un<{ id: string; cle: string; type_mime: string | null }>(env, 'select id, cle, type_mime from sons where id = ?', p[1]);
+		if (!so) throw new ErreurHttp(404, 'Enregistrement introuvable.');
+		if (p[2] && m === 'PUT') {
+			const longueur = Number(req.headers.get('content-length'));
+			if (!req.body || !(longueur > 0) || longueur > MAX_DIRECT) throw new ErreurHttp(400, 'Fichier refusé.');
+			await env.FICHIERS.put(so.cle, req.body, { httpMetadata: { contentType: so.type_mime ?? 'audio/mp4' } });
+			return json({ ok: true });
+		}
+		if (!p[2] && m === 'DELETE') {
+			await env.FICHIERS.delete(so.cle);
+			await env.DB.prepare('delete from sons where id = ?').bind(so.id).run();
+			return json({ ok: true });
 		}
 	}
 
@@ -533,7 +569,9 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 			const mu = await un<{ cle: string }>(env, 'select cle from musiques where id = ?', id);
 			if (mu) audios[id] = await lienSigne(s, mu.cle, 6 * 3600, url.origin);
 		}
-		return json({ export: e, montage, medias, audios });
+		const voix = await tous<{ id: string; cle: string }>(env, 'select id, cle from sons where projet_id = ?', e.projet_id);
+		for (const v of voix) if (montage.sons.some((x) => x.son_id === v.id)) audios[v.id] = await lienSigne(s, v.cle, 6 * 3600, url.origin);
+		return json({ export: { ...e, options: parse(e.options, {}) }, montage, medias, audios });
 	}
 	if ((p = /^\/exports\/([a-z0-9]+)\/etat$/.exec(chemin)) && m === 'POST') {
 		const c = (await req.json()) as { statut?: string; etape?: string; progression?: number; message?: string };

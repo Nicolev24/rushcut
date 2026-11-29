@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { bundle } from '@remotion/bundler';
 import { renderMedia, selectComposition } from '@remotion/renderer';
 import { Montage } from '../src/montage/schema';
-import { Definitif, api, envoyerEnMorceaux, marquerSignale, postJson, verifierApi } from './commun';
+import { Definitif, api, envoyerEnMorceaux, lancer, marquerSignale, postJson, telecharger, verifierApi } from './commun';
 
 const EXP = process.env.EXPORT_ID ?? '';
 if (!/^[a-z0-9]+$/.test(EXP)) throw new Error('export_id invalide');
@@ -14,7 +14,7 @@ verifierApi();
 const DOSSIER = process.env.DOSSIER_TRAVAIL ?? '/tmp/rushcut-export';
 
 interface Infos {
-	export: { id: string; qualite: '720p' | '1080p' | '4k'; fps: number; langue: string | null };
+	export: { id: string; qualite: '720p' | '1080p' | '4k'; fps: number; langue: string | null; options?: { debruitage?: boolean } };
 	montage: unknown;
 	medias: Record<string, { url: string; decalage: number; type: 'segment' | 'rush' }>;
 	audios: Record<string, string>;
@@ -39,10 +39,38 @@ async function principal() {
 	const manque = montage.clips.find((c) => !medias[c.id] && !medias[c.rush_id]);
 	if (manque) throw Object.assign(new Error('passage manquant'), { fr: 'Un passage du montage n’a pas été envoyé par ton appareil. Relance l’export en gardant l’app ouverte.' });
 
+	// Tous les fichiers sont téléchargés dans le dossier public du rendu (plus fiable que des liens).
 	await mkdir(DOSSIER, { recursive: true });
-	await etat({ etape: 'préparation du rendu', progression: 0.05 });
-	const serveUrl = await bundle({ entryPoint: resolve('remotion/index.ts'), onProgress: () => undefined });
-	const inputProps = { montage, medias, audios: infos.audios, qualite: infos.export.qualite, apercu: false };
+	const pub = join(DOSSIER, 'public');
+	await mkdir(pub, { recursive: true });
+	const { cp } = await import('node:fs/promises');
+	await cp(resolve('public/polices'), join(pub, 'polices'), { recursive: true }); // polices des textes
+	const entrees = Object.entries(medias);
+	for (const [i, [cle, m]] of entrees.entries()) {
+		await etat({ etape: 'récupération des vidéos', progression: 0.02 + (0.04 * i) / Math.max(1, entrees.length) });
+		const nom = `v_${cle}.mp4`;
+		await telecharger(m.url, join(pub, nom));
+		if (infos.export.options?.debruitage) {
+			// Réduction du bruit de fond et du vent (filtre passe-haut + débruitage FFmpeg).
+			const brut = join(pub, `brut_${cle}.mp4`);
+			const { rename } = await import('node:fs/promises');
+			await rename(join(pub, nom), brut);
+			await lancer('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', brut, '-c:v', 'copy', '-af', 'highpass=f=90,afftdn=nr=14:nf=-35,lowpass=f=14000', '-c:a', 'aac', '-b:a', '192k', join(pub, nom)]).catch(async () => {
+				await rename(brut, join(pub, nom));
+			});
+			await rm(brut, { force: true });
+		}
+		m.url = nom;
+	}
+	const audios: Record<string, string> = {};
+	for (const [id, url] of Object.entries(infos.audios)) {
+		const nom = `a_${id}`;
+		await telecharger(url, join(pub, nom));
+		audios[id] = nom;
+	}
+	await etat({ etape: 'préparation du rendu', progression: 0.07 });
+	const serveUrl = await bundle({ entryPoint: resolve('remotion/index.ts'), publicDir: pub, onProgress: () => undefined });
+	const inputProps = { montage, medias, audios, qualite: infos.export.qualite, apercu: false };
 	// En essai local, on peut fournir le navigateur déjà installé (sinon Remotion télécharge le sien).
 	const browserExecutable = process.env.NAVIGATEUR_REMOTION || null;
 	const composition = await selectComposition({ serveUrl, id: 'Montage', inputProps, browserExecutable });

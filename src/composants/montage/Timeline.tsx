@@ -6,8 +6,8 @@ import { modifier, selectionner, useEditeur, type Selection } from '../../editeu
 import { dureeClip, placer } from '../../montage/plan';
 import type { Montage } from '../../montage/schema';
 
-const H_VIDEO = 60;
-const H_PISTE = 34;
+const H_VIDEO = 52;
+const H_PISTE = 28;
 
 interface Props {
 	montage: Montage;
@@ -15,6 +15,7 @@ interface Props {
 	nomsMusiques: Record<string, string>;
 	temps: number;
 	onScrub: (t: number) => void;
+	onAjouter?: (panneau: string) => void;
 	enLecture: boolean;
 }
 
@@ -24,7 +25,7 @@ function libelleTemps(s: number) {
 	return `${m}:${String(r).padStart(2, '0')}`;
 }
 
-export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub, enLecture }: Props) {
+export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub, enLecture, onAjouter }: Props) {
 	const boite = useRef<HTMLDivElement>(null);
 	const [px, setPx] = useState(60); // pixels par seconde
 	const [largeur, setLargeur] = useState(800);
@@ -36,7 +37,8 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 		places.length ? places[places.length - 1].debut + places[places.length - 1].duree : 0,
 		...montage.textes.map((t) => t.debut + t.duree),
 		...montage.musiques.map((m) => m.debut + m.duree),
-		...montage.superpositions.map((s) => s.debut + (s.sortie - s.entree) / s.vitesse)
+		...montage.superpositions.map((s) => s.debut + (s.sortie - s.entree) / s.vitesse),
+		...montage.sons.map((v) => v.debut + v.duree)
 	);
 	const demi = largeur / 2;
 
@@ -188,11 +190,11 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 				onScroll={surDefilement}
 				onClick={() => selectionner(null)}
 			>
-				<div className="relative" style={{ width: fin * px + largeur, height: 18 + H_PISTE + H_VIDEO + H_PISTE * 3 + 16 }}>
+				<div className="relative pb-1" style={{ width: fin * px + largeur, height: 18 + H_VIDEO + H_PISTE * (2 + (montage.superpositions.length ? 1 : 0) + (lignesSt.length ? 1 : 0) + (montage.sons.length ? 1 : 0)) + 6 }}>
 					<div className="relative h-[18px]">{regle}</div>
 
-					{/* Superpositions (B-roll) */}
-					<div className="relative" style={{ height: H_PISTE }}>
+					{/* Superpositions (B-roll) : la piste n'apparaît que si elle sert */}
+					<div className="relative" style={{ height: montage.superpositions.length ? H_PISTE : 0 }}>
 						{montage.superpositions.map((s) => {
 							const d = (s.sortie - s.entree) / s.vitesse;
 							const sel = estSel('superposition', s.id);
@@ -249,6 +251,11 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 
 					{/* Textes */}
 					<div className="relative" style={{ height: H_PISTE }}>
+						{!montage.textes.length && onAjouter && (
+							<button className="absolute top-1 bottom-1 rounded-md border border-dashed border-ligne px-2 text-[11px] text-doux" style={{ left: demi + temps * px + 4 }} onClick={(e) => { e.stopPropagation(); onAjouter('texte'); }}>
+								+ Texte
+							</button>
+						)}
 						{montage.textes.map((t) => {
 							const sel = estSel('texte', t.id);
 							return (
@@ -273,7 +280,7 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 					</div>
 
 					{/* Sous-titres */}
-					<div className={`relative ${montage.sous_titres.actif ? '' : 'opacity-40'}`} style={{ height: H_PISTE }}>
+					<div className={`relative ${montage.sous_titres.actif ? '' : 'opacity-40'}`} style={{ height: lignesSt.length ? H_PISTE : 0 }}>
 						{lignesSt.map((l) => {
 							const sel = estSel('sous_titre', l.id);
 							return (
@@ -289,8 +296,35 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 						})}
 					</div>
 
+					{/* Voix off */}
+					<div className="relative" style={{ height: montage.sons.length ? H_PISTE : 0 }}>
+						{montage.sons.map((v) => {
+							const sel = estSel('son', v.id);
+							return (
+								<div
+									key={v.id}
+									role="button"
+									tabIndex={0}
+									className={`${blocBase} cursor-pointer touch-none bg-pink-500/85 px-1.5 py-1 ${sel ? 'z-20 ring-2 ring-texte' : ''}`}
+									style={{ left: demi + v.debut * px, width: Math.max(10, v.duree * px) }}
+									onClick={choisir('son', v.id)}
+									onPointerDown={sel ? (e) => commencer(e, (dt) => modifier((m) => { const x = m.sons.find((y) => y.id === v.id)!; x.debut = Math.max(0, v.debut + dt); return m; }, { fusion: `dep-${v.id}-${glisse.current?.x}` })) : undefined}
+									onPointerMove={bouger}
+									onPointerUp={lacher}
+								>
+									<span className="pointer-events-none truncate">🎙 {v.nom}</span>
+								</div>
+							);
+						})}
+					</div>
+
 					{/* Musique */}
 					<div className="relative" style={{ height: H_PISTE }}>
+						{!montage.musiques.length && onAjouter && (
+							<button className="absolute top-1 bottom-1 rounded-md border border-dashed border-ligne px-2 text-[11px] text-doux" style={{ left: demi + temps * px + 4 }} onClick={(e) => { e.stopPropagation(); onAjouter('audio'); }}>
+								+ Musique
+							</button>
+						)}
 						{montage.musiques.map((mu) => {
 							const sel = estSel('musique', mu.id);
 							return (

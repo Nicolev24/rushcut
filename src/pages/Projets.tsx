@@ -40,8 +40,8 @@ export default function Projets() {
 	}
 
 	return (
-		<main className="mx-auto max-w-5xl px-4 pb-16 sm:px-6">
-			<header className="flex items-center justify-between gap-3 py-5">
+		<main className="bas-sur mx-auto max-w-5xl px-4 pb-16 sm:px-6">
+			<header className="haut-sur flex items-center justify-between gap-3 pb-5">
 				<div className="flex items-center gap-3">
 					<div className="grid size-11 place-items-center rounded-2xl bg-accent text-white">
 						<Film />

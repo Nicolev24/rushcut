@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* iPad à l'horizontale / ordinateur : éditeur en deux colonnes */
+@custom-variant paysage (@media (orientation: landscape) and (min-width: 900px) and (min-height: 560px));
+
 @theme {
 	--color-fond: #0b0b0f;
 	--color-surface: #16161d;
@@ -27,9 +30,22 @@ body {
 	overscroll-behavior-y: none;
 }
 
+/* Pas de marge sur body : chaque écran gère lui-même les bords (encoche, barre du bas).
+   Une marge ici s'ajoutait à la hauteur de l'écran et poussait la barre d'outils hors de l'écran. */
 body {
 	min-height: 100dvh;
-	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+	margin: 0;
+}
+
+.haut-sur {
+	padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+.bas-sur {
+	padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.cotes-sur {
+	padding-left: max(1rem, env(safe-area-inset-left));
+	padding-right: max(1rem, env(safe-area-inset-right));
 }
 
 button {

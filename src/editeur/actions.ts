@@ -36,7 +36,7 @@ export function insererRush(m: Montage, rush: { id: string; duree: number }, t: 
 	const entree = marge;
 	const sortie = Math.min(rush.duree - Math.min(0.2, rush.duree * 0.05), entree + longueur);
 	if (sortie - entree < 0.25) return m;
-	const clip: Clip = { id: nid(), rush_id: rush.id, entree, sortie, vitesse: 1, volume: 1, effets: [], cadrage: { x: 0.5, y: 0.5, zoom: 1 } };
+	const clip: Clip = { id: nid(), rush_id: rush.id, entree, sortie, vitesse: 1, volume: 1, effets: [], cadrage: { x: 0.5, y: 0.5, zoom: 1 }, fond: 'remplir', gel: false };
 	const p = t === null ? null : planA(m.clips, t);
 	const i = p ? p.index + 1 : m.clips.length;
 	return { ...m, clips: [...m.clips.slice(0, i), clip, ...m.clips.slice(i)] };
@@ -93,6 +93,18 @@ export function calerSurBeats(m: Montage, tolerance = 0.3): Montage {
 		if (!parle && Math.abs(delta) > 0.01 && clips[i].sortie + delta - clips[i].entree >= 0.4) clips[i] = { ...clips[i], sortie: clips[i].sortie + delta };
 	}
 	return { ...m, clips };
+}
+
+/** Arrêt sur image à la tête de lecture : le plan est coupé et une image figée est insérée. */
+export function arretSurImage(m: Montage, t: number, nid: Id, duree = 2): Montage {
+	const p = planA(m.clips, t);
+	if (!p) return m;
+	const s = tempsSource(p, t);
+	const gel: Clip = { ...p.clip, id: nid(), entree: s, sortie: s + duree, vitesse: 1, gel: true, transition: undefined, effets: [] };
+	const avant: Clip = { ...p.clip, sortie: Math.max(p.clip.entree + 0.2, s) };
+	const apres: Clip = { ...p.clip, id: nid(), entree: s, transition: undefined };
+	const parties = [s - p.clip.entree >= 0.2 ? avant : null, gel, p.clip.sortie - s >= 0.2 ? apres : null].filter(Boolean) as Clip[];
+	return { ...m, clips: [...m.clips.slice(0, p.index), ...parties, ...m.clips.slice(p.index + 1)] };
 }
 
 /** Effets calés sur la musique : un punch-in sur les plans qui commencent sur un temps fort (1 sur 3). */

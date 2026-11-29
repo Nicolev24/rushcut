@@ -109,5 +109,7 @@ export const Ic = {
 	exporter: <svg viewBox="0 0 24 24" className="size-6" {...s}><path d="M12 15V3M7 8l5-5 5 5M5 21h14" /></svg>,
 	montage: <svg viewBox="0 0 24 24" className="size-6" {...s}><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M7 4v16M17 4v16" /></svg>,
 	beat: <svg viewBox="0 0 24 24" className="size-6" {...s}><path d="M3 12h3l3-8 4 16 3-8h5" /></svg>,
+	gel: <svg viewBox="0 0 24 24" className="size-6" {...s}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9v6M14 9v6" /></svg>,
+	micro: <svg viewBox="0 0 24 24" className="size-6" {...s}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>,
 	plusOptions: <svg viewBox="0 0 24 24" className="size-6" {...s}><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /></svg>
 };

@@ -34,7 +34,7 @@ export default function Lecteur({ rush, onFermer, onSupprimer }: { rush: Rush; o
 
 	return (
 		<div className="fixed inset-0 z-40 flex flex-col bg-black/95 backdrop-blur" role="dialog" aria-modal="true" aria-label={rush.nom_fichier}>
-			<div className="flex items-center gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3">
+			<div className="flex items-center gap-3 px-4 haut-sur pb-3">
 				<p className="min-w-0 flex-1 truncate font-semibold">{rush.nom_fichier}</p>
 				<button className="bouton-icone" onClick={() => setConfirmer(true)} aria-label="Supprimer ce rush">
 					<Poubelle />
@@ -64,7 +64,7 @@ export default function Lecteur({ rush, onFermer, onSupprimer }: { rush: Rush; o
 				)}
 			</div>
 
-			<div className="space-y-3 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+			<div className="space-y-3 px-4 pt-3 bas-sur">
 				{rush.vignettes && m?.intervalle_vignettes && (
 					<div className="overflow-x-auto rounded-xl">
 						<button

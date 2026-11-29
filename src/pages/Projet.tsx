@@ -142,7 +142,7 @@ export default function PageProjet({ id }: { id: string }) {
 
 	return (
 		<main
-			className="mx-auto max-w-5xl px-4 pb-24 sm:px-6"
+			className="bas-sur mx-auto max-w-5xl px-4 pb-24 sm:px-6"
 			onDragOver={(e) => {
 				e.preventDefault();
 				setSurvol(true);
@@ -150,7 +150,7 @@ export default function PageProjet({ id }: { id: string }) {
 			onDragLeave={() => setSurvol(false)}
 			onDrop={deposer}
 		>
-			<header className="flex items-center gap-3 py-5">
+			<header className="haut-sur flex items-center gap-3 pb-5">
 				<button className="bouton-icone shrink-0" onClick={() => aller('/')} aria-label="Retour aux projets">
 					<Retour />
 				</button>
@@ -182,17 +182,20 @@ export default function PageProjet({ id }: { id: string }) {
 			)}
 
 			{prets.length > 0 && (
-				<button className="mb-4 flex w-full items-center justify-between gap-3 rounded-3xl bg-accent p-5 text-left text-white transition active:scale-[0.99]" onClick={() => aller(`/projet/${id}/montage`)}>
-					<span>
+				<button className="mb-4 flex w-full items-center gap-4 rounded-3xl bg-gradient-to-br from-accent to-[#ff8a5c] p-5 text-left text-white shadow-lg shadow-accent/20 transition active:scale-[0.99]" onClick={() => aller(`/projet/${id}/montage`)}>
+					<span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/20">
+						<svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3 1.8 4.7L18.5 9l-4.7 1.8L12 15.5l-1.8-4.7L5.5 9l4.7-1.3z" /><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" /></svg>
+					</span>
+					<span className="min-w-0 flex-1">
 						<span className="block text-xl font-bold">Montage</span>
-						<span className="text-sm text-white/85">Écris ton brief, l’IA monte la vidéo, puis retouche-la et exporte-la.</span>
+						<span className="text-sm text-white/85">Brief → l’IA monte → tu retouches → export</span>
 					</span>
 					<span className="text-3xl">›</span>
 				</button>
 			)}
 
 			{/* Zone d'ajout */}
-			<section className={`mb-6 rounded-3xl border-2 border-dashed p-5 transition ${survol ? 'border-accent bg-accent/5' : 'border-ligne'}`}>
+			<section className={`mb-6 rounded-3xl border p-4 transition ${survol ? 'border-accent bg-accent/5' : 'border-ligne bg-surface'}`}>
 				<input
 					ref={choix}
 					type="file"
@@ -204,29 +207,23 @@ export default function PageProjet({ id }: { id: string }) {
 						e.target.value = '';
 					}}
 				/>
-				<div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:text-left">
-					<div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto">
-						<button className="bouton-principal w-full whitespace-nowrap" onClick={() => choix.current?.click()}>
-							<Envoyer /> Ajouter des vidéos
+				<div className="flex flex-wrap items-center gap-2">
+					<button className="bouton-principal flex-1 whitespace-nowrap" onClick={() => choix.current?.click()}>
+						<Envoyer /> Importer des vidéos
+					</button>
+					{dossierPossible && (
+						<button className="bouton-secondaire flex-1 whitespace-nowrap" onClick={ouvrirDossier}>
+							Carte SD / dossier
 						</button>
-						{dossierPossible && (
-							<button className="bouton-secondaire w-full whitespace-nowrap" onClick={ouvrirDossier}>
-								Ouvrir la carte SD / un dossier
-							</button>
-						)}
-					</div>
-					<div className="space-y-1 text-sm text-doux">
-						<p>
-							<strong className="text-texte">Tes vidéos restent sur ton appareil.</strong> L’app en fabrique ici une petite copie pour le montage :
-							seule cette copie part sur internet, c’est beaucoup plus rapide.
-						</p>
-						<p>
-							Carte SD (appareil photo, GoPro) : choisis les vidéos dans Fichiers. iPhone : choisis-les dans Photos (si iOS propose
-							« Options », prends « Actuel »). Garde l’app ouverte pendant la préparation, et garde les vidéos sous la main pour
-							l’export final.
-						</p>
-					</div>
+					)}
 				</div>
+				<details className="mt-3 text-sm text-doux">
+					<summary className="cursor-pointer list-none">Import rapide : tes vidéos restent sur ton appareil · <span className="underline">comment ?</span></summary>
+					<div className="mt-2 space-y-1">
+						<p>L’app lit seulement le son et quelques images de chaque vidéo : l’import prend quelques secondes. Les originaux servent à l’aperçu et à l’export en pleine qualité.</p>
+						<p>Carte SD (appareil photo, GoPro) : choisis les vidéos dans Fichiers. iPhone : dans Photos (si iOS propose « Options », prends « Actuel »).</p>
+					</div>
+				</details>
 			</section>
 
 			{/* Préparations sur l'appareil */}
@@ -270,7 +267,7 @@ export default function PageProjet({ id }: { id: string }) {
 					<p>Aucun rush pour l’instant.</p>
 				</div>
 			)}
-			<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+			<div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
 				{rushes.map((r) => (
 					<CarteRush
 						key={r.id}

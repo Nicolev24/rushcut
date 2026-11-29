@@ -1,7 +1,7 @@
 // La vidéo elle-même, dessinée par Remotion à partir du fichier de montage.
 // Même code pour l'aperçu dans l'app (Player) et pour l'export final (rendu sur GitHub).
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { AbsoluteFill, Audio, OffthreadVideo, Sequence, continueRender, delayRender, interpolate, random, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Audio, Freeze, OffthreadVideo, Sequence, continueRender, delayRender, interpolate, random, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { placer, volumeMusique, enImages } from '../plan';
 import type { Clip, Effet, LigneSousTitre, Montage, Superposition, Texte, Transition } from '../schema';
 import { renduLook } from './looks';
@@ -93,13 +93,18 @@ function styleTransition(t: Transition | undefined, frame: number, dureeTr: numb
 	}
 }
 
+/** Adresse d'un média : lien complet, adresse locale (blob:) ou fichier du dossier public de l'export. */
+const adresse = (u: string) => (/^(https?:|blob:|data:|\/)/.test(u) ? u : staticFile(u));
+
 function Video({
 	media,
 	entree,
 	vitesse,
 	volume,
 	cadrage,
-	apercu
+	apercu,
+	fond = 'remplir',
+	gel = false
 }: {
 	media: Media | undefined;
 	entree: number;
@@ -107,29 +112,46 @@ function Video({
 	volume: number;
 	cadrage: { x: number; y: number; zoom: number };
 	apercu?: boolean;
+	fond?: 'remplir' | 'flou' | 'noir';
+	gel?: boolean;
 }) {
 	const { fps } = useVideoConfig();
 	if (!media) return <AbsoluteFill style={{ background: '#111' }} />;
 	const debutFichier = Math.max(0, entree - (media.decalage ?? 0));
+	const src = adresse(media.url);
+	const position = `${cadrage.x * 100}% ${cadrage.y * 100}%`;
 	const style: CSSProperties = {
 		width: '100%',
 		height: '100%',
-		objectFit: 'cover',
-		objectPosition: `${cadrage.x * 100}% ${cadrage.y * 100}%`,
+		objectFit: fond === 'remplir' ? 'cover' : 'contain',
+		objectPosition: fond === 'remplir' ? position : 'center',
 		transform: cadrage.zoom > 1 ? `scale(${cadrage.zoom})` : undefined,
-		transformOrigin: `${cadrage.x * 100}% ${cadrage.y * 100}%`
+		transformOrigin: position
 	};
-	return (
+	const lecture = (volumeVideo: number, styleVideo: CSSProperties) => (
 		<OffthreadVideo
-			src={media.url}
+			src={src}
 			trimBefore={Math.round(debutFichier * fps)}
-			playbackRate={vitesse}
-			volume={volume}
-			style={style}
+			playbackRate={gel ? 1 : vitesse}
+			volume={gel ? 0 : volumeVideo}
+			style={styleVideo}
 			pauseWhenBuffering={!apercu}
 			toneMapped
 		/>
 	);
+	const contenu = (
+		<>
+			{fond === 'flou' && (
+				<AbsoluteFill style={{ overflow: 'hidden' }}>
+					<AbsoluteFill style={{ filter: 'blur(40px) brightness(0.65) saturate(1.2)', transform: 'scale(1.15)' }}>
+						{lecture(0, { width: '100%', height: '100%', objectFit: 'cover' })}
+					</AbsoluteFill>
+				</AbsoluteFill>
+			)}
+			<AbsoluteFill>{lecture(volume, style)}</AbsoluteFill>
+		</>
+	);
+	return gel ? <Freeze frame={0}>{contenu}</Freeze> : contenu;
 }
 
 function PlanVideo({ clip, dureeImages, transitionImages, medias, lookGeneral, apercu }: {
@@ -149,10 +171,10 @@ function PlanVideo({ clip, dureeImages, transitionImages, medias, lookGeneral, a
 	return (
 		<AbsoluteFill style={{ overflow: 'hidden', ...tr.style }}>
 			<AbsoluteFill style={{ transform: eff.transform, filter: look.filtre }}>
-				<Video media={media} entree={clip.entree} vitesse={clip.vitesse} volume={clip.volume} cadrage={clip.cadrage} apercu={apercu} />
+				<Video media={media} entree={clip.entree} vitesse={clip.vitesse} volume={clip.volume} cadrage={clip.cadrage} apercu={apercu} fond={clip.fond} gel={clip.gel} />
 				{eff.glitch > 0 && (
 					<AbsoluteFill style={{ mixBlendMode: 'screen', opacity: 0.55, transform: `translateX(${eff.glitch * 2.5}%)`, filter: 'hue-rotate(160deg) saturate(3)' }}>
-						<Video media={media} entree={clip.entree} vitesse={clip.vitesse} volume={0} cadrage={clip.cadrage} apercu={apercu} />
+						<Video media={media} entree={clip.entree} vitesse={clip.vitesse} volume={0} cadrage={clip.cadrage} apercu={apercu} fond={clip.fond} gel={clip.gel} />
 					</AbsoluteFill>
 				)}
 			</AbsoluteFill>
@@ -320,6 +342,8 @@ export function MontageVideo({ montage, medias, audios, apercu }: ProprietesMont
 		void chargerPolices().finally(() => continueRender(attente));
 	}, [attente]);
 	const places = placer(montage.clips);
+	// La musique baisse aussi pendant la voix off.
+	const parole: [number, number][] = [...montage.parole, ...montage.sons.map((v) => [v.debut, v.debut + v.duree] as [number, number])];
 	return (
 		<AbsoluteFill style={{ background: '#000' }}>
 			{places.map((p) => {
@@ -342,10 +366,17 @@ export function MontageVideo({ montage, medias, audios, apercu }: ProprietesMont
 				</Sequence>
 			))}
 			{montage.sous_titres.actif && <SousTitresVue montage={montage} largeur={width} />}
+			{montage.sons.map((v) =>
+				audios[v.son_id] ? (
+					<Sequence key={v.id} from={enImages(v.debut, fps)} durationInFrames={Math.max(1, enImages(v.duree, fps))}>
+						<Audio src={adresse(audios[v.son_id])} trimBefore={Math.round(v.entree * fps)} volume={v.volume} />
+					</Sequence>
+				) : null
+			)}
 			{montage.musiques.map((m) =>
 				audios[m.musique_id] ? (
 					<Sequence key={m.id} from={enImages(m.debut, fps)} durationInFrames={Math.max(1, enImages(m.duree, fps))}>
-						<PisteMusique m={m} url={audios[m.musique_id]} parole={montage.parole} fps={fps} />
+						<PisteMusique m={m} url={adresse(audios[m.musique_id])} parole={parole} fps={fps} />
 					</Sequence>
 				) : null
 			)}

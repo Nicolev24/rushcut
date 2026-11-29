@@ -197,7 +197,10 @@ export default function FormulaireBrief({
 				</section>
 			)}
 
-			<div className="sticky bottom-0 -mx-1 flex gap-3 bg-gradient-to-t from-surface via-surface to-transparent px-1 pt-4 pb-2">
+			<p className="text-center text-xs text-doux">Coût : 0 € — l’IA utilise ton abonnement Claude. L’analyse de chaque vidéo n’est faite qu’une fois.</p>
+			{/* Bouton toujours visible en bas de l'écran */}
+			<div className="h-28" aria-hidden />
+			<div className="bas-sur cotes-sur fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-2xl gap-3 bg-gradient-to-t from-fond via-fond/95 to-transparent pt-6">
 				{onAnnuler && (
 					<button type="button" className="bouton-secondaire flex-1" onClick={onAnnuler}>
 						Annuler
@@ -207,7 +210,6 @@ export default function FormulaireBrief({
 					{attente ? 'Lancement…' : 'Générer le montage'}
 				</button>
 			</div>
-			<p className="text-center text-xs text-doux">Coût : 0 € — l’IA utilise ton abonnement Claude. L’analyse de chaque vidéo n’est faite qu’une fois.</p>
 		</div>
 	);
 }

@@ -1,13 +1,13 @@
 // Page « Montage » d'un projet : brief → génération par l'IA → éditeur façon CapCut → export.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, appel, type Projet, type Rush } from '../api';
 import Apercu, { type ApercuRef } from '../composants/montage/Apercu';
 import FormulaireBrief from '../composants/montage/FormulaireBrief';
-import { PanneauAudio, PanneauEffets, PanneauFiltres, PanneauFormat, PanneauMontage, PanneauSousTitres, PanneauTexte, PanneauTransitions, type Contexte, type MusiqueBiblio } from '../composants/montage/Panneaux';
+import { PanneauAudio, PanneauCadrage, PanneauEffets, PanneauFiltres, PanneauFormat, PanneauMontage, PanneauSousTitres, PanneauTexte, PanneauTransitions, PanneauVoix, type Contexte, type MusiqueBiblio } from '../composants/montage/Panneaux';
+import BarreOutils from '../composants/montage/BarreOutils';
 import { PanneauBibliotheque, PanneauExport, PanneauIA, PanneauTraduire, PanneauVersions, type VersionResume } from '../composants/montage/Panneaux2';
 import Progression, { type Generation } from '../composants/montage/Progression';
 import Timeline from '../composants/montage/Timeline';
-import { Ic } from '../composants/montage/ui';
 import { Retour } from '../composants/Icones';
 import { annuler, definirAnalyses, fermer, modifier, ouvrir, retablir, sauvegarderMaintenant, selectionner, useEditeur } from '../editeur/etat';
 import { supprimerClip } from '../editeur/actions';
@@ -17,8 +17,7 @@ import { couperA } from '../montage/plan';
 import type { Media } from '../montage/rendu/Composition';
 import { Montage as SchemaMontage, type Montage } from '../montage/schema';
 import { aller } from '../navigation';
-import { abonnerPreparations, associerOriginaux, lienOriginal, listePreparations, originaux } from '../local/file';
-import { useSyncExternalStore } from 'react';
+import { abonnerPreparations, associerOriginaux, lienOriginal, listePreparations } from '../local/file';
 
 interface Reponse {
 	versions: VersionResume[];
@@ -27,23 +26,24 @@ interface Reponse {
 	generation: Generation | null;
 }
 
-const ONGLETS: { cle: string; nom: string; icone: keyof typeof Ic }[] = [
-	{ cle: 'montage', nom: 'Montage', icone: 'montage' },
-	{ cle: 'audio', nom: 'Audio', icone: 'musique' },
-	{ cle: 'texte', nom: 'Texte', icone: 'texte' },
-	{ cle: 'sous_titres', nom: 'Sous-titres', icone: 'sousTitres' },
-	{ cle: 'effets', nom: 'Effets', icone: 'effets' },
-	{ cle: 'filtres', nom: 'Filtres', icone: 'filtre' },
-	{ cle: 'transitions', nom: 'Transitions', icone: 'transition' },
-	{ cle: 'format', nom: 'Format', icone: 'format' },
-	{ cle: 'traduire', nom: 'Traduire', icone: 'traduire' },
-	{ cle: 'ia', nom: 'IA', icone: 'ia' },
-	{ cle: 'exporter', nom: 'Exporter', icone: 'exporter' },
-	{ cle: 'plus', nom: 'Plus', icone: 'plusOptions' }
-];
+/** iPad tenu à l'horizontale ou ordinateur : réglages en colonne à gauche de l'aperçu. */
+function usePaysage(): boolean {
+	const requete = '(orientation: landscape) and (min-width: 900px) and (min-height: 560px)';
+	const [v, setV] = useState(() => typeof window !== 'undefined' && window.matchMedia(requete).matches);
+	useEffect(() => {
+		const mq = window.matchMedia(requete);
+		const f = () => setV(mq.matches);
+		mq.addEventListener('change', f);
+		return () => mq.removeEventListener('change', f);
+	}, []);
+	return v;
+}
+
 
 const TITRES: Record<string, string> = {
-	montage: 'Montage',
+	montage: 'Réglages du plan',
+	cadrage: 'Cadrage',
+	voix: 'Voix off',
 	audio: 'Audio et musique',
 	texte: 'Texte',
 	sous_titres: 'Sous-titres',
@@ -68,7 +68,9 @@ export default function PageMontage({ id }: { id: string }) {
 	const [ecranBrief, setEcranBrief] = useState(false);
 	const [attente, setAttente] = useState(false);
 	const [generation, setGeneration] = useState<Generation | null>(null);
-	const [panneau, setPanneau] = useState<string | null>('montage');
+	const [panneau, setPanneau] = useState<string | null>(null);
+	const [sons, setSons] = useState<{ id: string; nom: string; duree: number | null; url: string }[]>([]);
+	const paysage = usePaysage();
 	const [temps, setTemps] = useState(0);
 	const [lecture, setLecture] = useState(false);
 	const [toast, setToast] = useState<string | null>(null);
@@ -111,10 +113,19 @@ export default function PageMontage({ id }: { id: string }) {
 		[id]
 	);
 
+	const chargerSons = useCallback(async () => {
+		try {
+			setSons((await appel<{ sons: typeof sons }>(`/projets/${id}/sons`)).sons);
+		} catch {
+			/* rien */
+		}
+	}, [id]);
+
 	useEffect(() => {
 		void charger();
+		void chargerSons();
 		return () => fermer();
-	}, [charger]);
+	}, [charger, chargerSons]);
 
 	// Analyses des rushes (pour refaire parole et sous-titres après une retouche)
 	useEffect(() => {
@@ -222,10 +233,11 @@ export default function PageMontage({ id }: { id: string }) {
 	// Le bon panneau s'ouvre quand on touche un bloc
 	useEffect(() => {
 		if (!selection) return;
-		const p = { clip: null, texte: 'texte', musique: 'audio', sous_titre: 'sous_titres', superposition: 'superposition' }[selection.type];
+		// Comme CapCut : toucher un bloc change la barre d'outils ; le panneau ne s'ouvre que pour le texte.
 		if (selection.type === 'clip') {
-			if (!['montage', 'effets', 'filtres', 'transitions', 'bibliotheque'].includes(panneau ?? '')) setPanneau('montage');
-		} else if (p) setPanneau(p);
+			if (panneau && !['montage', 'cadrage', 'effets', 'filtres', 'transitions', 'bibliotheque'].includes(panneau)) setPanneau(null);
+		} else if (selection.type === 'texte') setPanneau('texte');
+		else if (panneau) setPanneau({ musique: 'audio', sous_titre: 'sous_titres', superposition: 'superposition', son: 'voix' }[selection.type] ?? null);
 	}, [selection]);
 
 	const parId = useMemo(() => Object.fromEntries(rushes.map((r) => [r.id, r])), [rushes]);
@@ -241,7 +253,7 @@ export default function PageMontage({ id }: { id: string }) {
 	}, [rushes, versionOriginaux]);
 	const absents = montage ? [...new Set(montage.clips.map((c) => c.rush_id))].filter((id) => !medias[id]).map((id) => parId[id]).filter(Boolean) : [];
 	const choixOriginaux = useRef<HTMLInputElement>(null);
-	const audios = useMemo(() => Object.fromEntries(musiques.map((m) => [m.id, m.url])), [musiques]);
+	const audios = useMemo(() => Object.fromEntries([...musiques.map((m) => [m.id, m.url]), ...sons.map((v) => [v.id, v.url])]), [musiques, sons]);
 	const nomsMusiques = useMemo(() => Object.fromEntries(musiques.map((m) => [m.id, m.nom])), [musiques]);
 	const prets = rushes.filter((r) => r.statut === 'pret');
 
@@ -253,7 +265,7 @@ export default function PageMontage({ id }: { id: string }) {
 
 	// ------------------------------------------------------------ écrans
 	const entete = (titre: string, droite?: React.ReactNode) => (
-		<header className="flex items-center gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
+		<header className="haut-sur flex items-center gap-2 px-3 pb-2">
 			<button
 				className="bouton-icone size-11 shrink-0"
 				aria-label="Retour au projet"
@@ -326,59 +338,159 @@ export default function PageMontage({ id }: { id: string }) {
 		alternatives: donnees.courant?.id === montageId ? (donnees.courant?.alternatives ?? []) : [],
 		ouvrir: setPanneau,
 		aller: (t) => apercu.current?.aller(t),
-		message
+		lire: () => apercu.current?.lire(),
+		pause: () => apercu.current?.pause(),
+		message,
+		projetId: id,
+		sons,
+		rechargerSons: chargerSons
 	};
 	const versionCourante = donnees.versions.find((v) => v.id === montageId);
 	const superpositionSel = selection?.type === 'superposition' ? montage.superpositions.find((s) => s.id === selection.id) : undefined;
 
+	// Contenu du panneau ouvert (affiché en feuille sur téléphone / iPad vertical, en colonne sur iPad horizontal).
+	const contenuPanneau = panneau && (
+		<>
+			{panneau === 'montage' && <PanneauMontage ctx={ctx} />}
+			{panneau === 'cadrage' && <PanneauCadrage ctx={ctx} />}
+			{panneau === 'voix' && <PanneauVoix ctx={ctx} />}
+			{panneau === 'audio' && <PanneauAudio ctx={ctx} />}
+			{panneau === 'texte' && <PanneauTexte ctx={ctx} />}
+			{panneau === 'sous_titres' && <PanneauSousTitres ctx={ctx} />}
+			{panneau === 'effets' && <PanneauEffets ctx={ctx} />}
+			{panneau === 'filtres' && <PanneauFiltres ctx={ctx} />}
+			{panneau === 'transitions' && <PanneauTransitions ctx={ctx} />}
+			{panneau === 'format' && <PanneauFormat ctx={ctx} />}
+			{panneau === 'bibliotheque' && <PanneauBibliotheque ctx={ctx} />}
+			{panneau === 'superposition' &&
+				(superpositionSel ? (
+					<div className="space-y-3">
+						<p className="text-sm text-doux">Ce plan s’affiche par-dessus la vidéo principale (la voix continue). Glisse-le dans la timeline pour le déplacer.</p>
+						<label className="block space-y-1">
+							<span className="text-sm text-doux">Volume de son propre son : {Math.round(superpositionSel.volume * 100)} %</span>
+							<input type="range" min={0} max={1.5} step={0.05} value={superpositionSel.volume} className="w-full accent-[var(--color-accent)]" onChange={(e) => modifier((m) => ({ ...m, superpositions: m.superpositions.map((s) => (s.id === superpositionSel.id ? { ...s, volume: Number(e.target.value) } : s)) }), { fusion: `sv-${superpositionSel.id}` })} />
+						</label>
+					</div>
+				) : (
+					<p className="text-sm text-doux">Touche une superposition (piste bleue).</p>
+				))}
+			{panneau === 'traduire' && <PanneauTraduire montage={montage} attente={attente || Boolean(generation)} onTraduire={(langues) => void lancer({ type: 'traduction', langues })} />}
+			{panneau === 'ia' && (
+				<PanneauIA
+					attente={attente || Boolean(generation)}
+					dernier={versionCourante ? { resume: versionCourante.resume, source: versionCourante.source } : null}
+					onAnnulerDernier={() => {
+						const i = donnees.versions.findIndex((v) => v.id === montageId);
+						const precedente = donnees.versions[i + 1];
+						if (precedente) void restaurer(precedente.id);
+					}}
+					onEnvoyer={(texte) => void lancer({ type: 'chat', demande: texte })}
+				/>
+			)}
+			{panneau === 'exporter' && montageId && <PanneauExport projetId={id} montageId={montageId} montage={montage} rushes={parId} onSauver={sauvegarderMaintenant} onRetirerRushes={() => void retirerRushes()} />}
+			{panneau === 'plus' && (
+				<PanneauVersions
+					versions={donnees.versions}
+					courante={montageId}
+					onOuvrir={(v) => void sauvegarderMaintenant().then(() => charger(v))}
+					onRestaurer={(v) => void restaurer(v)}
+					onNouveau={() => setEcranBrief(true)}
+				/>
+			)}
+		</>
+	);
+	const fermerPanneau = () => setPanneau(null);
+	const enTete = (
+		<div className="mb-3 flex items-center justify-between gap-3">
+			<h2 className="text-base font-semibold">{TITRES[panneau ?? ''] ?? ''}</h2>
+			<button className="grid size-9 place-items-center rounded-full bg-surface-2 text-accent" onClick={fermerPanneau} aria-label="Terminer">
+				<svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5 9-10" /></svg>
+			</button>
+		</div>
+	);
+
 	return (
-		<main className="flex h-dvh flex-col overflow-hidden">
-			{entete(
-				montage.titre || projet.nom,
-				<div className="flex shrink-0 items-center gap-1">
-					<span className="hidden text-xs text-doux sm:inline">{sauvegarde === 'ok' ? 'Enregistré' : sauvegarde === 'erreur' ? 'Hors ligne…' : 'Enregistrement…'}</span>
-					<button className="bouton-icone size-11" disabled={!peutAnnuler} onClick={annuler} aria-label="Annuler" title="Annuler">
-						<svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></svg>
-					</button>
-					<button className="bouton-icone size-11" disabled={!peutRetablir} onClick={retablir} aria-label="Rétablir" title="Rétablir">
-						<svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m15 14 5-5-5-5" /><path d="M20 9H9a5 5 0 0 0 0 10h3" /></svg>
-					</button>
-					<button className="bouton-principal min-h-11 px-4" onClick={() => setPanneau('exporter')}>
-						Exporter
-					</button>
-				</div>
-			)}
-
-			{erreur && (
-				<button className="mx-3 mb-2 rounded-xl bg-erreur/10 px-3 py-2 text-left text-sm text-erreur" onClick={() => setErreur(null)}>
-					{erreur}
+		<main className="relative flex h-dvh flex-col overflow-hidden bg-fond">
+			{/* Barre du haut */}
+			<header className="haut-sur cotes-sur flex shrink-0 items-center gap-1.5 pb-1.5">
+				<button
+					className="grid size-10 shrink-0 place-items-center rounded-full text-texte hover:bg-surface-2"
+					aria-label="Retour au projet"
+					onClick={async () => {
+						await sauvegarderMaintenant();
+						aller(`/projet/${id}`);
+					}}
+				>
+					<Retour />
 				</button>
-			)}
-			{generation && (
-				<div className="mx-3 mb-2 flex items-center gap-3 rounded-xl bg-accent/15 px-3 py-2 text-sm">
-					<span className="size-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-					<span className="min-w-0 flex-1 truncate">{generation.type === 'chat' ? 'L’IA modifie le montage' : 'Traduction'} — {generation.etape ?? 'démarrage'}…</span>
+				<div className="min-w-0 flex-1">
+					<p className="truncate text-sm font-semibold">{montage.titre || projet.nom}</p>
+					<p className="text-[11px] text-doux">{sauvegarde === 'ok' ? 'Enregistré' : sauvegarde === 'erreur' ? 'Hors ligne — réessai…' : 'Enregistrement…'} · v{versionCourante?.numero ?? '?'}</p>
 				</div>
-			)}
-			{resumeVisible && versionCourante?.resume && !generation && (
-				<button className="mx-3 mb-2 rounded-xl bg-surface px-3 py-2 text-left text-sm" onClick={() => setResumeVisible(false)}>
-					<span className="font-semibold">Version {versionCourante.numero} · </span>
-					<span className="text-doux">{versionCourante.resume}</span>
-					<span className="ml-1 text-xs text-doux underline">masquer</span>
+				<button className="grid size-10 place-items-center rounded-full disabled:opacity-30 hover:bg-surface-2" disabled={!peutAnnuler} onClick={annuler} aria-label="Annuler" title="Annuler">
+					<svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></svg>
 				</button>
-			)}
+				<button className="grid size-10 place-items-center rounded-full disabled:opacity-30 hover:bg-surface-2" disabled={!peutRetablir} onClick={retablir} aria-label="Rétablir" title="Rétablir">
+					<svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m15 14 5-5-5-5" /><path d="M20 9H9a5 5 0 0 0 0 10h3" /></svg>
+				</button>
+				<button className="ml-1 min-h-9 rounded-full bg-accent px-4 text-sm font-semibold text-white active:scale-95" onClick={() => { selectionner(null); setPanneau('exporter'); }}>
+					Exporter
+				</button>
+			</header>
 
-			<div className="shrink-0 px-3">
-				<Apercu ref={apercu} montage={montage} medias={medias} audios={audios} onTemps={surTemps} hauteurMax={panneau ? '34dvh' : '50dvh'} />
+			{/* Bandeaux d'information (une ligne chacun) */}
+			<div className="cotes-sur shrink-0 space-y-1.5 empty:hidden">
+				{erreur && (
+					<button className="w-full truncate rounded-xl bg-erreur/10 px-3 py-2 text-left text-sm text-erreur" onClick={() => setErreur(null)}>
+						{erreur}
+					</button>
+				)}
+				{generation && (
+					<div className="flex items-center gap-2 rounded-xl bg-accent/15 px-3 py-2 text-sm">
+						<span className="size-4 shrink-0 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+						<span className="min-w-0 flex-1 truncate">{generation.type === 'chat' ? 'L’IA modifie le montage' : 'Traduction'} — {generation.etape ?? 'démarrage'}…</span>
+					</div>
+				)}
+				{absents.length > 0 && (
+					<>
+						<input ref={choixOriginaux} type="file" accept="video/*,.mov,.mp4,.m4v" multiple className="hidden" onChange={(e) => { const n = associerOriginaux(Array.from(e.target.files ?? []), rushes); message(n ? `${n} vidéo(s) retrouvée(s).` : 'Aucune vidéo correspondante dans ta sélection.'); e.target.value = ''; }} />
+						<button className="w-full truncate rounded-xl bg-alerte/10 px-3 py-2 text-left text-sm text-alerte" onClick={() => choixOriginaux.current?.click()}>
+							{absents.length} vidéo{absents.length > 1 ? 's' : ''} pas sur cet appareil : touche ici pour les rechoisir et les voir
+						</button>
+					</>
+				)}
+				{resumeVisible && versionCourante?.resume && !generation && (
+					<button className="flex w-full items-center gap-2 rounded-xl bg-surface px-3 py-2 text-left text-sm" onClick={() => setResumeVisible(false)}>
+						<span className="min-w-0 flex-1 truncate text-doux">{versionCourante.resume}</span>
+						<span className="shrink-0 text-xs text-doux">✕</span>
+					</button>
+				)}
 			</div>
 
-			<div className="mt-2 shrink-0 border-t border-ligne pt-1">
+			{/* Aperçu (+ colonne de réglages sur iPad à l'horizontale) */}
+			<div className="flex min-h-0 flex-1 gap-3 px-2 pt-2 pb-1">
+				{paysage && panneau && (
+					<aside className="flex w-[22rem] shrink-0 flex-col overflow-hidden rounded-2xl bg-surface">
+						<div className="min-h-0 flex-1 overflow-y-auto p-4">
+							{enTete}
+							{contenuPanneau}
+						</div>
+					</aside>
+				)}
+				<div className="min-h-0 min-w-0 flex-1">
+					<Apercu ref={apercu} montage={montage} medias={medias} audios={audios} onTemps={surTemps} />
+				</div>
+			</div>
+
+			{/* Timeline */}
+			<div className="shrink-0 border-t border-ligne pt-1">
 				<Timeline
 					montage={montage}
 					rushes={parId}
 					nomsMusiques={nomsMusiques}
 					temps={temps}
 					enLecture={lecture}
+					onAjouter={setPanneau}
 					onScrub={(t) => {
 						apercu.current?.aller(t);
 						setTemps(t);
@@ -386,80 +498,23 @@ export default function PageMontage({ id }: { id: string }) {
 				/>
 			</div>
 
-			{panneau && (
-				<section className="min-h-0 flex-1 overflow-y-auto border-t border-ligne bg-surface px-4 pt-3 pb-4">
-					<div className="mb-3 flex items-center justify-between">
-						<h2 className="font-semibold">{TITRES[panneau] ?? ''}</h2>
-						<button className="text-sm text-doux underline" onClick={() => { setPanneau(null); selectionner(null); }}>
-							Fermer
-						</button>
-					</div>
-					{panneau === 'montage' && <PanneauMontage ctx={ctx} />}
-					{panneau === 'audio' && <PanneauAudio ctx={ctx} />}
-					{panneau === 'texte' && <PanneauTexte ctx={ctx} />}
-					{panneau === 'sous_titres' && <PanneauSousTitres ctx={ctx} />}
-					{panneau === 'effets' && <PanneauEffets ctx={ctx} />}
-					{panneau === 'filtres' && <PanneauFiltres ctx={ctx} />}
-					{panneau === 'transitions' && <PanneauTransitions ctx={ctx} />}
-					{panneau === 'format' && <PanneauFormat ctx={ctx} />}
-					{panneau === 'bibliotheque' && <PanneauBibliotheque ctx={ctx} />}
-					{panneau === 'superposition' &&
-						(superpositionSel ? (
-							<div className="space-y-3">
-								<p className="text-sm text-doux">Ce plan s’affiche par-dessus la vidéo principale (le son principal continue). Glisse-le dans la timeline pour le déplacer.</p>
-								<label className="block space-y-1">
-									<span className="text-sm text-doux">Volume de son propre son : {Math.round(superpositionSel.volume * 100)} %</span>
-									<input type="range" min={0} max={1.5} step={0.05} value={superpositionSel.volume} className="w-full accent-[var(--color-accent)]" onChange={(e) => modifier((m) => ({ ...m, superpositions: m.superpositions.map((s) => (s.id === superpositionSel.id ? { ...s, volume: Number(e.target.value) } : s)) }), { fusion: `sv-${superpositionSel.id}` })} />
-								</label>
-								<button className="bouton w-full bg-erreur/15 text-erreur" onClick={() => { modifier((m) => ({ ...m, superpositions: m.superpositions.filter((s) => s.id !== superpositionSel.id) })); selectionner(null); }}>
-									Supprimer la superposition
-								</button>
-							</div>
-						) : (
-							<p className="text-sm text-doux">Touche une superposition (piste bleue).</p>
-						))}
-					{panneau === 'traduire' && <PanneauTraduire montage={montage} attente={attente || Boolean(generation)} onTraduire={(langues) => void lancer({ type: 'traduction', langues })} />}
-					{panneau === 'ia' && (
-						<PanneauIA
-							attente={attente || Boolean(generation)}
-							dernier={versionCourante ? { resume: versionCourante.resume, source: versionCourante.source } : null}
-							onAnnulerDernier={() => {
-								const i = donnees.versions.findIndex((v) => v.id === montageId);
-								const precedente = donnees.versions[i + 1];
-								if (precedente) void restaurer(precedente.id);
-							}}
-							onEnvoyer={(texte) => void lancer({ type: 'chat', demande: texte })}
-						/>
-					)}
-					{panneau === 'exporter' && montageId && <PanneauExport projetId={id} montageId={montageId} montage={montage} rushes={parId} onSauver={sauvegarderMaintenant} onRetirerRushes={() => void retirerRushes()} />}
-					{panneau === 'plus' && (
-						<PanneauVersions
-							versions={donnees.versions}
-							courante={montageId}
-							onOuvrir={(v) => void sauvegarderMaintenant().then(() => charger(v))}
-							onRestaurer={(v) => void restaurer(v)}
-							onNouveau={() => setEcranBrief(true)}
-						/>
-					)}
-				</section>
+			<BarreOutils montage={montage} selection={selection} temps={temps} panneau={panneau} ouvrir={setPanneau} message={message} />
+
+			{/* Feuille de réglages (téléphone, iPad vertical) : par-dessus la timeline, l'aperçu reste visible */}
+			{!paysage && panneau && (
+				<>
+					<div className="absolute inset-0 z-20" onClick={fermerPanneau} aria-hidden />
+					<section className="bas-sur cotes-sur absolute inset-x-0 bottom-0 z-30 flex max-h-[58dvh] flex-col rounded-t-3xl border-t border-ligne bg-surface pt-2 shadow-[0_-12px_40px_rgba(0,0,0,0.6)]">
+						<div className="mx-auto mb-2 h-1.5 w-10 shrink-0 rounded-full bg-ligne" />
+						<div className="min-h-0 flex-1 overflow-y-auto pb-2">
+							{enTete}
+							{contenuPanneau}
+						</div>
+					</section>
+				</>
 			)}
 
-			<nav className="shrink-0 border-t border-ligne bg-fond pb-[env(safe-area-inset-bottom)]">
-				<div className="flex overflow-x-auto px-1 [scrollbar-width:none]">
-					{ONGLETS.map((o) => (
-						<button
-							key={o.cle}
-							className={`flex min-w-[4.5rem] flex-col items-center gap-0.5 px-2 py-2 text-[11px] font-medium ${panneau === o.cle ? 'text-accent' : 'text-texte'}`}
-							onClick={() => setPanneau(panneau === o.cle ? null : o.cle)}
-						>
-							{Ic[o.icone]}
-							{o.nom}
-						</button>
-					))}
-				</div>
-			</nav>
-
-			{toast && <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 mx-auto w-fit max-w-[90%] rounded-full bg-texte px-4 py-2 text-sm font-medium text-fond shadow-lg">{toast}</div>}
+			{toast && <div className="pointer-events-none fixed inset-x-0 bottom-28 z-50 mx-auto w-fit max-w-[90%] rounded-full bg-texte px-4 py-2 text-sm font-medium text-fond shadow-lg">{toast}</div>}
 		</main>
 	);
 }

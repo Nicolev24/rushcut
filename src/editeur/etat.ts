@@ -6,7 +6,7 @@ import type { AnalyseRush } from '../montage/analyse';
 import { rafraichirParole } from '../montage/auto';
 import { Montage, valider } from '../montage/schema';
 
-export type TypeSelection = 'clip' | 'superposition' | 'texte' | 'musique' | 'sous_titre';
+export type TypeSelection = 'clip' | 'superposition' | 'texte' | 'musique' | 'sous_titre' | 'son';
 export interface Selection {
 	type: TypeSelection;
 	id: string;
