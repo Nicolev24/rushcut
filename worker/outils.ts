@@ -98,7 +98,7 @@ export interface RevendicationsGithub {
 }
 
 /** Workflows du dépôt qui ont le droit de parler au serveur. */
-export const WORKFLOWS_AUTORISES = ['traitement.yml', 'montage.yml', 'export.yml', 'diagnostic.yml'];
+export const WORKFLOWS_AUTORISES = ['traitement.yml', 'montage.yml', 'export.yml', 'diagnostic.yml', 'bisect-ia.yml'];
 
 export function revendicationsValides(
 	r: RevendicationsGithub,

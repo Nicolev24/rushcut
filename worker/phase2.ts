@@ -570,6 +570,7 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 				});
 			}
 			sortie.push({
+				id: g.id,
 				type: g.type,
 				statut: g.statut,
 				cree_le: g.cree_le,
