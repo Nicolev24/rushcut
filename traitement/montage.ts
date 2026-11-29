@@ -227,6 +227,7 @@ async function analyserTout(infos: Infos): Promise<Record<string, AnalyseRush>> 
 		try {
 			await lancer('python3', ['traitement/transcrire.py', sortie, ...wav.values()], { surLigne: (l) => l.startsWith('transcription') && console.log(l), delaiMs: 4 * 3600 * 1000 });
 			const t = JSON.parse(await readFile(sortie, 'utf8')) as Record<string, { langue: string | null; phrases: AnalyseRush['phrases'] }>;
+			console.log(`transcription : ${Object.values(t).map((x) => `${x.phrases.length} phrase(s)`).join(', ')}`);
 			for (const [id, chemin] of wav) {
 				const res = t[chemin.split('/').pop()!];
 				if (res && nouvelles[id]) {

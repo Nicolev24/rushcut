@@ -43,7 +43,8 @@ def main() -> None:
             print(f"transcription impossible pour le fichier {i} : {e.__class__.__name__}")
             traceback.print_exc(limit=4)
             resultats[os.path.basename(chemin)] = {"langue": None, "phrases": []}
-        print(f"transcription {i}/{len(fichiers)}", flush=True)
+        audio_ok = os.path.getsize(chemin)
+        print(f"transcription {i}/{len(fichiers)} ({audio_ok // 1000} ko de son)", flush=True)
     with open(sortie, "w", encoding="utf-8") as f:
         json.dump(resultats, f, ensure_ascii=False)
 
