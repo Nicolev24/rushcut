@@ -14,7 +14,7 @@ import { analyserVideo, extraireAudio, instantsCles, planches } from './analyser
 import { MANUEL_MONTEUR } from './regles';
 import { derusher, dureePassages, ajusterDuree, passagesDepuisChoix, texteDerushage, trierRushes, type ChoixIA } from '../src/montage/derushage';
 import { gardeFous } from '../src/montage/gardefous';
-import { ClaudeIndisponible, Definitif, abonnementClaude, api, claudeJson, lancer, lireJson, marquerSignale, postJson, telecharger, verifierApi } from './commun';
+import { ClaudeIndisponible, Definitif, abonnementClaude, api, claudeJson, claudeJsonRepli, lancer, lireJson, marquerSignale, postJson, telecharger, verifierApi } from './commun';
 
 const GEN = process.env.GENERATION_ID ?? '';
 if (!/^[a-z0-9]+$/.test(GEN)) throw new Error('generation_id invalide');
@@ -336,7 +336,7 @@ Monte cette vidéo comme un excellent monteur humain, en suivant ton manuel. Don
 	let messages = prompt;
 	for (let essai = 1; essai <= 3; essai++) {
 		try {
-			const r = await claudeJson<Omit<Reponse, 'passages'> & { passages: ChoixIA[] }>({ systeme: MANUEL_MONTEUR, prompt: messages, schema: SCHEMA_PLAN, modele: 'sonnet', delaiMs: 12 * 60 * 1000 });
+			const r = await claudeJsonRepli<Omit<Reponse, 'passages'> & { passages: ChoixIA[] }>({ systeme: MANUEL_MONTEUR, prompt: messages, schema: SCHEMA_PLAN, modeles: ['sonnet', 'opus', 'haiku'], delaiMs: 12 * 60 * 1000 });
 			let choisis = passagesDepuisChoix(r.passages ?? [], candidats);
 			const duree = dureePassages(choisis);
 			console.log(`plan du monteur (essai ${essai}) : ${choisis.length} passages, ${Math.round(duree)} s pour ${Math.round(cible)} s visées`);
@@ -390,7 +390,8 @@ Tu es le monteur vidéo de Nicolas. Il te demande une modification de son montag
 	const schema = { type: 'object', properties: { explication: { type: 'string' }, montage: { type: 'object' } }, required: ['explication', 'montage'] };
 	let derniere = '';
 	for (let essai = 1; essai <= 2; essai++) {
-		const r = await claudeJson<{ explication: string; montage: Record<string, unknown> }>({
+		const r = await claudeJsonRepli<{ explication: string; montage: Record<string, unknown> }>({
+			modeles: ['sonnet', 'opus'],
 			systeme,
 			prompt: essai === 1 ? prompt : `${prompt}\n\n## Ta réponse précédente était invalide\n${derniere}\nCorrige et renvoie un montage valide.`,
 			schema,

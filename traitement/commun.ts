@@ -146,6 +146,20 @@ function envAbonnement(): NodeJS.ProcessEnv {
 export class ClaudeIndisponible extends Error {}
 
 /** Réponse JSON conforme au schéma, via Claude Code (abonnement). Images : chemins de fichiers à lire. */
+/** Comme claudeJson, mais si un modèle refuse (faux positif de sécurité) ou échoue, essaie les suivants. */
+export async function claudeJsonRepli<T>(o: Parameters<typeof claudeJson>[0] & { modeles: ('haiku' | 'sonnet' | 'opus')[] }): Promise<T> {
+	let derniere: unknown = null;
+	for (const modele of o.modeles) {
+		try {
+			return await claudeJson<T>({ ...o, modele });
+		} catch (e) {
+			derniere = e;
+			console.log(`modèle ${modele} indisponible, essai suivant : ${(e as Error).message.slice(0, 160)}`);
+		}
+	}
+	throw derniere ?? new ClaudeIndisponible('aucun modèle');
+}
+
 export async function claudeJson<T>(o: { systeme: string; prompt: string; schema: object; modele?: 'haiku' | 'sonnet' | 'opus'; images?: { dossier: string; fichiers: string[] }; delaiMs?: number }): Promise<T> {
 	if (!abonnementClaude()) throw new ClaudeIndisponible('abonnement Claude non branché');
 	const args = ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(o.schema), '--system-prompt', o.systeme, '--model', o.modele ?? 'sonnet', '--no-session-persistence'];
