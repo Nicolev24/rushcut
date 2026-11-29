@@ -440,15 +440,27 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 			projet: { id: projet.id, nom: projet.nom },
 			demande: parse(g.demande, {}),
 			rushes: await Promise.all(
-				rushes.map(async (r) => ({
-					id: r.id,
-					nom: r.nom_fichier,
-					source: r.source,
-					metadonnees: parse(String(r.metadonnees ?? ''), null),
-					proxy: r.cle_proxy ? await lienSigne(s, r.cle_proxy, 6 * 3600, url.origin) : null,
-					travail: r.cle_travail ? await lienSigne(s, r.cle_travail, 6 * 3600, url.origin) : null,
-					analyse: r.cle_analyse ? await lienSigne(s, r.cle_analyse, 6 * 3600, url.origin) : null
-				}))
+				rushes.map(async (r) => {
+					const meta = parse<{ fichiers?: string[] } | null>(String(r.metadonnees ?? ''), null);
+					const dossier = dossierRush(r.projet_id as string, r.id);
+					const fichiers = meta?.fichiers ?? [];
+					return {
+						id: r.id,
+						nom: r.nom_fichier,
+						source: r.source,
+						metadonnees: meta,
+						proxy: r.cle_proxy ? await lienSigne(s, r.cle_proxy, 6 * 3600, url.origin) : null,
+						travail: r.cle_travail ? await lienSigne(s, r.cle_travail, 6 * 3600, url.origin) : null,
+						analyse: r.cle_analyse ? await lienSigne(s, r.cle_analyse, 6 * 3600, url.origin) : null,
+						audio: fichiers.includes('audio.m4a') ? await lienSigne(s, `${dossier}audio.m4a`, 6 * 3600, url.origin) : null,
+						planches: await Promise.all(
+							fichiers
+								.filter((f) => /^planche\d+\.jpg$/.test(f))
+								.sort((a, b) => Number(a.replace(/\D/g, '')) - Number(b.replace(/\D/g, '')))
+								.map((f) => lienSigne(s, `${dossier}${f}`, 6 * 3600, url.origin))
+						)
+					};
+				})
 			),
 			musiques: musiques.map((x) => ({ id: x.id, nom: x.nom, duree: x.duree, bpm: x.bpm, energie: x.energie, ambiances: parse(String(x.ambiances), []), beats: parse(String(x.beats), []) })),
 			montage: vise ? parse(vise.json, null) : courant ? parse(courant.json, null) : null,
@@ -500,11 +512,16 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 			e.projet_id
 		);
 		const medias: Record<string, { url: string; decalage: number; type: 'segment' | 'rush' }> = {};
+		const segs = new Set<string>();
+		let curseur: string | undefined;
+		do {
+			const l = await env.FICHIERS.list({ prefix: `exports/${e.id}/seg_`, cursor: curseur });
+			l.objects.forEach((o) => segs.add(o.key));
+			curseur = l.truncated ? l.cursor : undefined;
+		} while (curseur);
 		for (const plan of [...montage.clips, ...montage.superpositions]) {
 			const seg = `exports/${e.id}/seg_${plan.id}.mp4`;
-			if (await env.FICHIERS.head(seg)) {
-				medias[plan.id] = { url: await lienSigne(s, seg, 6 * 3600, url.origin), decalage: -1, type: 'segment' };
-			}
+			if (segs.has(seg)) medias[plan.id] = { url: await lienSigne(s, seg, 6 * 3600, url.origin), decalage: -1, type: 'segment' };
 		}
 		for (const r of rushes) {
 			const cle = r.cle_travail ?? (r.source === 'local' ? null : r.cle_proxy);

@@ -39,7 +39,8 @@ function versJpeg(canvas: HTMLCanvasElement, qualite = 0.75): Promise<Blob> {
 export async function preparerSurAppareil(
 	fichier: File,
 	progres: (etape: 'lecture' | 'conversion' | 'images', p: number) => void,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	seulementCopie = false
 ): Promise<Resultat> {
 	progres('lecture', 0);
 	const input = new Input({ source: new BlobSource(fichier), formats: ALL_FORMATS });
@@ -108,6 +109,8 @@ export async function preparerSurAppareil(
 	const tampon = (sortie.target as BufferTarget).buffer;
 	if (!tampon) throw new Error('copie vide');
 	const proxy = new Blob([tampon], { type: 'video/mp4' });
+
+	if (seulementCopie) return { proxy, miniature: new Blob(), vignettes: new Blob(), metadonnees: {} as Resultat['metadonnees'] };
 
 	// 2) Miniature et vignettes, lues dans la petite copie (déjà droite et en couleurs normales)
 	progres('images', 0);

@@ -5,28 +5,42 @@
 //  3. envoi du résultat comme nouvelle version du montage.
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AnalyseRush, hesitationsDe, type Moment } from '../src/montage/analyse';
+import { AnalyseRush, hesitationsDe, type Mesure, type Moment } from '../src/montage/analyse';
 import { construireMontage, rafraichirParole, type InfoMusique, type InfoRush, type PlanIA } from '../src/montage/auto';
 import { Brief } from '../src/montage/brief';
 import { dureeMontage } from '../src/montage/plan';
 import { EFFETS, LOOKS, Montage, STYLES_TEXTE, TRANSITIONS, valider } from '../src/montage/schema';
 import { analyserVideo, extraireAudio, instantsCles, planches } from './analyser';
+import { MANUEL_MONTEUR } from './regles';
 import { ClaudeIndisponible, Definitif, abonnementClaude, api, claudeJson, lancer, lireJson, marquerSignale, postJson, telecharger, verifierApi } from './commun';
 
 const GEN = process.env.GENERATION_ID ?? '';
 if (!/^[a-z0-9]+$/.test(GEN)) throw new Error('generation_id invalide');
 verifierApi();
 const DOSSIER = process.env.DOSSIER_TRAVAIL ?? '/tmp/rushcut-montage';
-const VERSION_ANALYSE = 1;
+const VERSION_ANALYSE = 2; // 2 : grosseur de plan et mouvement dans la description des images
 
 interface RushServeur {
 	id: string;
 	nom: string;
 	source: string;
-	metadonnees: { duree?: number; date_prise?: string | null; orientation?: string; son?: boolean; gps?: { lat: number; lon: number } | null } | null;
+	metadonnees: {
+		duree?: number;
+		date_prise?: string | null;
+		orientation?: string;
+		son?: boolean;
+		gps?: { lat: number; lon: number } | null;
+		/** Import rapide : temps des images des planches, mesures et changements de plan faits sur l'appareil. */
+		cles?: number[];
+		mesures?: Mesure[];
+		plans?: number[];
+	} | null;
 	proxy: string | null;
 	travail: string | null;
 	analyse: string | null;
+	/** Import rapide : son seul et planches d'images envoyés par l'appareil. */
+	audio?: string | null;
+	planches?: string[];
 }
 
 interface Infos {
@@ -74,7 +88,7 @@ async function nomDuLieu(gps: { lat: number; lon: number }): Promise<string> {
 const SCHEMA_VISION = {
 	type: 'object',
 	properties: {
-		resume: { type: 'string', description: 'Ce que montre ce rush, en une ou deux phrases' },
+		resume: { type: 'string', description: 'Ce que montre ce rush, en une ou deux phrases, comme un monteur le noterait' },
 		lieu_general: { type: 'string', description: 'Lieu reconnaissable (ex. « Temple Kinkaku-ji, Kyoto ») ou chaîne vide' },
 		moments: {
 			type: 'array',
@@ -85,86 +99,125 @@ const SCHEMA_VISION = {
 					description: { type: 'string' },
 					lieu: { type: 'string' },
 					action: { type: 'string' },
+					cadre: { type: 'string', enum: ['large', 'moyen', 'serre', 'detail', 'selfie'] },
+					mouvement: { type: 'string', enum: ['fixe', 'panoramique', 'marche', 'travelling', 'drone', 'tremble'] },
 					qualite: { type: 'string', enum: ['ok', 'flou', 'tremble', 'sombre', 'surexpose'] },
 					score: { type: 'integer', minimum: 1, maximum: 10 },
 					sujet_x: { type: 'number', minimum: 0, maximum: 1 },
 					sujet_y: { type: 'number', minimum: 0, maximum: 1 }
 				},
-				required: ['t', 'description', 'qualite', 'score', 'sujet_x', 'sujet_y']
+				required: ['t', 'description', 'cadre', 'mouvement', 'qualite', 'score', 'sujet_x', 'sujet_y']
 			}
 		}
 	},
 	required: ['resume', 'moments']
 };
 
-async function analyserRush(r: RushServeur, dossier: string, wav: Map<string, string>): Promise<AnalyseRush> {
-	const duree = r.metadonnees?.duree ?? 0;
+const SYSTEME_VISION = `Tu es l'assistant d'un monteur vidéo. Tu regardes des planches d'images extraites d'un rush (9 images par planche, de gauche à droite puis de haut en bas ; le temps en secondes est écrit en haut à gauche de chaque image quand il est présent, sinon utilise la liste des temps donnée). Pour chaque image, note ce qu'un monteur veut savoir : ce qu'on voit, où, ce qui se passe, la grosseur du plan, le mouvement de caméra, la qualité technique, et si c'est un moment fort. Sois exigeant sur le score : 8-10 seulement pour un plan vraiment beau, émouvant, drôle ou essentiel à l'histoire ; 1-3 pour un plan raté ou sans intérêt (mise en place, sol, caméra qui cherche). Réponds uniquement en JSON, en français.`;
+
+async function decrireImages(r: RushServeur, dossierImages: string, fichiers: string[], instants: number[], duree: number): Promise<{ moments: Moment[]; resume: string } | null> {
+	if (!abonnementClaude() || !fichiers.length) return null;
+	try {
+		const lieu = r.metadonnees?.gps ? await nomDuLieu(r.metadonnees.gps) : '';
+		const d = await claudeJson<{ resume: string; lieu_general?: string; moments: Moment[] }>({
+			modele: 'haiku',
+			systeme: SYSTEME_VISION,
+			prompt: `Rush « ${r.nom} », durée ${duree.toFixed(1)} s.${lieu ? ` Position GPS : ${lieu}.` : ''}
+Temps des images, dans l'ordre : ${instants.map((t) => t.toFixed(1)).join(', ')}.
+Pour CHAQUE image, donne un moment : t (son temps), description courte et concrète, lieu si reconnaissable, action, cadre (large, moyen, serre, detail, selfie = quelqu'un parle face caméra), mouvement (fixe, panoramique, marche, travelling, drone, tremble), qualité (ok, flou, tremble, sombre, surexpose), score « moment fort » de 1 à 10 et position du sujet principal (sujet_x, sujet_y entre 0 et 1, 0,5 = centre).`,
+			schema: SCHEMA_VISION,
+			images: { dossier: dossierImages, fichiers },
+			delaiMs: 6 * 60 * 1000
+		});
+		return { moments: (d.moments ?? []).map((m) => ({ ...m, lieu: m.lieu || d.lieu_general || lieu || '', action: m.action ?? '' })), resume: d.resume ?? '' };
+	} catch (e) {
+		console.log('vision indisponible pour un rush :', (e as Error).message.slice(0, 200));
+		return null;
+	}
+}
+
+/** Images clés + mesures d'un rush : depuis les planches envoyées par l'appareil, ou depuis la vidéo. */
+async function imagesEtMesures(r: RushServeur, dossier: string, duree: number) {
+	const dossierImages = join(dossier, `${r.id}-images`);
+	await mkdir(dossierImages, { recursive: true });
+	if (r.planches?.length && r.metadonnees?.cles?.length) {
+		const fichiers: string[] = [];
+		for (const [i, url] of r.planches.entries()) {
+			const f = join(dossierImages, `planche${i + 1}.jpg`);
+			await telecharger(url, f);
+			fichiers.push(f);
+		}
+		return { fichiers, instants: r.metadonnees.cles, dossierImages, mesures: { plans: r.metadonnees.plans ?? [], silences: [] as [number, number][], mesures: r.metadonnees.mesures ?? [] }, video: null as string | null };
+	}
 	const video = join(dossier, `${r.id}.mp4`);
 	await telecharger(r.proxy ?? r.travail!, video);
 	const mesures = await analyserVideo(video, dossier);
-	const audio = join(dossier, `${r.id}.wav`);
-	if (r.metadonnees?.son !== false && (await extraireAudio(video, audio))) wav.set(r.id, audio);
-	let moments: Moment[] = [];
-	let resume = '';
-	let vision = false;
-	if (abonnementClaude()) {
-		try {
-			const instants = instantsCles(duree, 36);
-			const fichiers = await planches(video, join(dossier, `${r.id}-images`), instants);
-			const lieu = r.metadonnees?.gps ? await nomDuLieu(r.metadonnees.gps) : '';
-			const d = await claudeJson<{ resume: string; lieu_general?: string; moments: Moment[] }>({
-				modele: 'haiku',
-				systeme:
-					'Tu aides un monteur vidéo. Tu regardes des planches d’images extraites d’un rush (9 images par planche, de gauche à droite puis de haut en bas, le temps en secondes est écrit en haut à gauche de chaque image). Réponds uniquement en JSON, en français.',
-				prompt: `Rush « ${r.nom} », durée ${duree.toFixed(1)} s.${lieu ? ` Position GPS : ${lieu}.` : ''}
-Temps des images, dans l'ordre : ${instants.map((t) => t.toFixed(1)).join(', ')}.
-Pour CHAQUE image, donne un moment : t (son temps), description courte, lieu si reconnaissable, action, qualité (ok, flou, tremble, sombre, surexpose), score « moment fort » de 1 à 10 (10 = plan magnifique ou très important pour l'histoire) et position du sujet principal (sujet_x, sujet_y entre 0 et 1, 0,5 = centre).`,
-				schema: SCHEMA_VISION,
-				images: { dossier: join(dossier, `${r.id}-images`), fichiers },
-				delaiMs: 6 * 60 * 1000
-			});
-			moments = (d.moments ?? []).map((m) => ({ ...m, lieu: m.lieu || d.lieu_general || lieu || '', action: m.action ?? '' }));
-			resume = d.resume ?? '';
-			vision = true;
-		} catch (e) {
-			console.log('vision indisponible pour un rush :', (e as Error).message.slice(0, 200));
-		}
+	const instants = instantsCles(duree, 36);
+	const fichiers = abonnementClaude() ? await planches(video, dossierImages, instants) : [];
+	return { fichiers, instants, dossierImages, mesures, video };
+}
+
+async function analyserRush(r: RushServeur, dossier: string, wav: Map<string, string>, ancienne?: AnalyseRush): Promise<AnalyseRush> {
+	const duree = r.metadonnees?.duree ?? ancienne?.duree ?? 0;
+	const im = await imagesEtMesures(r, dossier, duree);
+	// Son : on garde la transcription déjà faite, sinon on prépare le son pour Whisper.
+	if (!ancienne?.phrases.length && r.metadonnees?.son !== false) {
+		const wavF = join(dossier, `${r.id}.wav`);
+		const source = im.video ?? (r.audio ? join(dossier, `${r.id}-son.m4a`) : null);
+		if (source && !im.video && r.audio) await telecharger(r.audio, source);
+		if (source && (await extraireAudio(source, wavF))) wav.set(r.id, wavF);
 	}
+	const vision = await decrireImages(r, im.dossierImages, im.fichiers, im.instants, duree);
+	let moments = vision?.moments ?? ancienne?.moments ?? [];
 	if (!moments.length && r.metadonnees?.gps) {
 		const lieu = await nomDuLieu(r.metadonnees.gps);
-		if (lieu) moments = [{ t: duree / 2, description: '', lieu, action: '', qualite: 'ok', score: 5, sujet_x: 0.5, sujet_y: 0.5 }];
+		if (lieu) moments = [{ t: duree / 2, description: '', lieu, action: '', qualite: 'ok', score: 5, sujet_x: 0.5, sujet_y: 0.5, cadre: '', mouvement: '' }];
 	}
-	return AnalyseRush.parse({ rush_id: r.id, version: VERSION_ANALYSE, duree, langue: null, phrases: [], ...mesures, moments, resume, vision });
+	return AnalyseRush.parse({
+		rush_id: r.id,
+		version: VERSION_ANALYSE,
+		duree,
+		langue: ancienne?.langue ?? null,
+		phrases: ancienne?.phrases ?? [],
+		hesitations: ancienne?.hesitations ?? [],
+		...im.mesures,
+		moments,
+		resume: vision?.resume ?? ancienne?.resume ?? '',
+		vision: Boolean(vision) || Boolean(ancienne?.vision)
+	});
 }
 
 async function analyserTout(infos: Infos): Promise<Record<string, AnalyseRush>> {
 	const analyses: Record<string, AnalyseRush> = {};
-	const aFaire: RushServeur[] = [];
+	const aFaire: { r: RushServeur; ancienne?: AnalyseRush }[] = [];
 	for (const r of infos.rushes) {
+		let ancienne: AnalyseRush | undefined;
 		if (r.analyse) {
 			try {
-				const a = AnalyseRush.parse(await lireJson(r.analyse));
-				// Analyse faite sans les images : on la refait si l'abonnement Claude est maintenant branché.
-				if (a.version >= VERSION_ANALYSE && (a.vision || !abonnementClaude())) {
-					analyses[r.id] = a;
+				ancienne = AnalyseRush.parse(await lireJson(r.analyse));
+				// À jour, ou rien de plus à gagner sans l'abonnement : on garde.
+				if ((ancienne.version >= VERSION_ANALYSE && (ancienne.vision || !abonnementClaude())) || (!abonnementClaude() && ancienne.phrases.length)) {
+					analyses[r.id] = ancienne;
 					continue;
 				}
 			} catch {
-				/* à refaire */
+				ancienne = undefined;
 			}
 		}
-		if (r.proxy || r.travail) aFaire.push(r);
+		if (r.proxy || r.travail || r.planches?.length || r.audio) aFaire.push({ r, ancienne });
+		else if (ancienne) analyses[r.id] = ancienne;
 	}
 	if (!aFaire.length) return analyses;
 	await mkdir(DOSSIER, { recursive: true });
 	const wav = new Map<string, string>();
 	const nouvelles: Record<string, AnalyseRush> = {};
-	for (const [i, r] of aFaire.entries()) {
+	for (const [i, { r, ancienne }] of aFaire.entries()) {
 		await etat({ statut: 'en_cours', etape: `analyse des images (${i + 1}/${aFaire.length})`, progression: 0.05 + (0.45 * i) / aFaire.length });
 		try {
-			nouvelles[r.id] = await analyserRush(r, DOSSIER, wav);
+			nouvelles[r.id] = await analyserRush(r, DOSSIER, wav, ancienne);
 		} catch (e) {
 			console.log('analyse impossible pour un rush :', (e as Error).message.slice(0, 200));
+			if (ancienne) analyses[r.id] = ancienne;
 		}
 	}
 	// Transcription de tous les sons d'un coup (le modèle n'est chargé qu'une fois).
@@ -201,8 +254,9 @@ async function analyserTout(infos: Infos): Promise<Record<string, AnalyseRush>> 
 const SCHEMA_PLAN = {
 	type: 'object',
 	properties: {
+		reflexion: { type: 'string', description: 'Ton raisonnement de monteur : histoire, meilleurs moments, ce que tu coupes et pourquoi, structure' },
 		titre: { type: 'string' },
-		resume: { type: 'string', description: 'Ce que tu as fait, en une phrase, pour Nicolas' },
+		resume: { type: 'string', description: 'Ce que tu as fait, en une ou deux phrases simples, pour Nicolas' },
 		musique_id: { type: 'string', description: 'id du morceau choisi, ou chaîne vide' },
 		look: { type: 'string', enum: [...LOOKS] },
 		passages: {
@@ -213,28 +267,41 @@ const SCHEMA_PLAN = {
 					rush_id: { type: 'string' },
 					entree: { type: 'number' },
 					sortie: { type: 'number' },
+					role: { type: 'string', enum: ['accroche', 'titre', 'etablissement', 'parole', 'action', 'detail', 'emotion', 'respiration', 'fin', 'appel_action'] },
+					son: { type: 'string', enum: ['normal', 'ambiance', 'muet'] },
 					transition: { type: 'string', enum: [...TRANSITIONS] },
 					effet: { type: 'string', enum: ['', ...EFFETS] },
-					texte: { type: 'string', description: 'Texte à l’écran sur ce plan (lieu, titre de chapitre…) ou chaîne vide' },
+					texte: { type: 'string', description: 'Texte à l’écran sur ce plan (lieu, titre…) ou chaîne vide — rare, court et sobre' },
 					style_texte: { type: 'string', enum: [...STYLES_TEXTE] },
+					broll: {
+						type: 'array',
+						description: 'Plans de coupe posés par-dessus ce passage parlé (la voix continue). Vide si inutile.',
+						items: {
+							type: 'object',
+							properties: { rush_id: { type: 'string' }, entree: { type: 'number' }, sortie: { type: 'number' }, debut_relatif: { type: 'number' } },
+							required: ['rush_id', 'entree', 'sortie', 'debut_relatif']
+						}
+					},
 					raison: { type: 'string' }
 				},
-				required: ['rush_id', 'entree', 'sortie', 'transition', 'effet', 'texte', 'raison']
+				required: ['rush_id', 'entree', 'sortie', 'role', 'son', 'transition', 'effet', 'texte', 'broll', 'raison']
 			}
 		}
 	},
-	required: ['titre', 'resume', 'passages', 'musique_id', 'look']
+	required: ['reflexion', 'titre', 'resume', 'passages', 'musique_id', 'look']
 };
 
-function decrireRushes(rushes: InfoRush[], analyses: Record<string, AnalyseRush>, maxCar = 70000): string {
+function decrireRushes(rushes: InfoRush[], analyses: Record<string, AnalyseRush>, maxCar = 90000): string {
 	const parRush = Math.floor(maxCar / Math.max(1, rushes.length));
 	return rushes
 		.map((r) => {
 			const a = analyses[r.id];
 			const lignes = [`### Rush ${r.id} — « ${r.nom} » — ${r.duree.toFixed(1)} s — ${r.orientation}${r.date ? ` — filmé le ${r.date}` : ''}${r.son ? '' : ' — sans son'}`];
 			if (a?.resume) lignes.push(`Résumé : ${a.resume}`);
-			if (a?.moments.length) lignes.push('Images : ' + a.moments.map((m) => `[${m.t.toFixed(1)}s] ${m.description}${m.lieu ? ` (${m.lieu})` : ''} — ${m.qualite}, ${m.score}/10`).join(' | '));
-			if (a?.phrases.length) lignes.push('Parole : ' + a.phrases.map((p) => `[${p.debut.toFixed(1)}–${p.fin.toFixed(1)}] ${p.texte}`).join(' '));
+			if (a?.moments.length)
+				lignes.push('Images : ' + a.moments.map((m) => `[${m.t.toFixed(1)}s] ${m.description}${m.lieu ? ` (${m.lieu})` : ''}${m.cadre ? ` — plan ${m.cadre}` : ''}${m.mouvement ? `, ${m.mouvement}` : ''} — ${m.qualite}, ${m.score}/10`).join(' | '));
+			if (a?.phrases.length) lignes.push('Parole : ' + a.phrases.map((p) => `[${p.debut.toFixed(2)}–${p.fin.toFixed(2)}] ${p.texte}`).join(' '));
+			if (a?.hesitations.length) lignes.push(`Hésitations (« euh ») à : ${a.hesitations.map(([d]) => d.toFixed(1)).join(', ')} s`);
 			if (a?.plans.length) lignes.push(`Changements de plan à : ${a.plans.map((t) => t.toFixed(1)).join(', ')} s`);
 			const mauvais = a?.mesures.filter((m) => m.nettete < 0.2 || m.luminosite < 0.12 || m.luminosite > 0.93).map((m) => m.t.toFixed(0));
 			if (mauvais?.length) lignes.push(`Secondes floues/sombres/surexposées : ${mauvais.join(', ')}`);
@@ -246,31 +313,26 @@ function decrireRushes(rushes: InfoRush[], analyses: Record<string, AnalyseRush>
 async function planParClaude(infos: Infos, rushes: InfoRush[], analyses: Record<string, AnalyseRush>, brief: Brief): Promise<PlanIA | null> {
 	if (!abonnementClaude()) return null;
 	const musiques = infos.musiques.map((m) => `- ${m.id} : « ${m.nom} », ${Math.round(m.duree)} s, ${m.bpm ? `${Math.round(m.bpm)} BPM, ` : ''}énergie ${m.energie !== null ? Math.round(m.energie * 10) + '/10' : '?'}, ambiances : ${m.ambiances.join(', ') || '—'}`).join('\n');
-	const systeme = `Tu es un monteur vidéo professionnel (vlogs de voyage, vidéos pour réseaux sociaux). Tu reçois la description détaillée des rushes (ce que montrent les images, la parole transcrite avec ses temps, la qualité) et le brief. Tu choisis les meilleurs passages et leur ordre, en secondes précises dans chaque rush. Règles :
-- Durée totale des passages ≈ durée visée (±15 %).
-- Ne coupe jamais au milieu d'une phrase : un passage parlé commence au début d'une phrase et finit à la fin d'une phrase. Retire les « euh », hésitations, faux départs et prises ratées (si une phrase est répétée, garde la meilleure, souvent la dernière).
-- Évite les secondes floues, sombres, tremblées ou surexposées.
-- Accroche forte dans les 3 premières secondes, puis développement, puis une fin (plan large, coucher de soleil, phrase de conclusion…).
-- Ordre chronologique par défaut pour un vlog, sauf si le brief dit autrement.
-- Transitions et effets avec parcimonie : « coupe » la plupart du temps.
-- Textes à l'écran : titres de lieux quand on change d'endroit (si demandé), courts.
-- Plans de 1 à 3 s pour un rythme dynamique, 3 à 6 s équilibré, 4 à 9 s calme (sauf passages parlés).
-Réponds uniquement en JSON, en français.`;
-	const prompt = `## Brief
-${brief.texte || '(pas de texte)'}
+	const L = brief.rythme === 'dynamique' ? '1 à 3 s' : brief.rythme === 'calme' ? '4 à 9 s' : '2 à 6 s';
+	const prompt = `## Le brief de Nicolas
+${brief.texte || '(pas de texte : fais au mieux avec les rushes)'}
 Titre souhaité : ${brief.titre || infos.projet.nom}
-Durée visée : ${brief.duree_cible} s — format ${brief.format} — rythme ${brief.rythme} — ambiance ${brief.ambiance} — plateforme ${brief.plateforme}
-Chronologique : ${brief.chronologique ? 'oui' : 'non, construis la meilleure histoire'} — titres de lieux : ${brief.titres_lieux ? 'oui' : 'non'} — garder la parole : ${brief.garder_parole ? 'oui' : 'non, surtout des images'}
-Musique : ${brief.musique ? `oui${brief.musique_style ? ` (style : ${brief.musique_style})` : ''}` : 'non'}
+Durée visée : ${brief.duree_cible} s (±15 %) — format ${brief.format} — plateforme ${brief.plateforme}
+Rythme : ${brief.rythme} (plans visuels de ${L} en général, variés) — ambiance : ${brief.ambiance}
+Ordre : ${brief.chronologique ? 'chronologique' : 'construis la meilleure histoire'} — titres de lieux : ${brief.titres_lieux ? 'oui, sobres' : 'non'} — garder la parole : ${brief.garder_parole ? 'oui' : 'non, surtout des images'}
+Musique : ${brief.musique ? `oui${brief.musique_style ? ` (style souhaité : ${brief.musique_style})` : ''} — choisis le morceau le plus juste` : 'non'}
 
 ## Musiques disponibles
 ${musiques || '(aucune)'}
 
-## Rushes
-${decrireRushes(rushes, analyses)}`;
+## Rushes (temps en secondes dans chaque rush)
+${decrireRushes(rushes, analyses)}
+
+Monte cette vidéo comme le ferait un excellent monteur humain, en suivant ton manuel. Donne les passages dans l'ordre du montage.`;
 	try {
-		const plan = await claudeJson<PlanIA & { passages: (PlanIA['passages'][number] & { effet?: string })[] }>({ systeme, prompt, schema: SCHEMA_PLAN, modele: 'sonnet', delaiMs: 10 * 60 * 1000 });
-		plan.passages = plan.passages.map((p) => ({ ...p, effet: (p.effet || undefined) as never, texte: p.texte || undefined }));
+		const plan = await claudeJson<PlanIA & { reflexion?: string; passages: (PlanIA['passages'][number] & { effet?: string })[] }>({ systeme: MANUEL_MONTEUR, prompt, schema: SCHEMA_PLAN, modele: 'sonnet', delaiMs: 12 * 60 * 1000 });
+		if (plan.reflexion) console.log(`réflexion du monteur : ${plan.reflexion.length} caractères`);
+		plan.passages = plan.passages.map((p) => ({ ...p, effet: (p.effet || undefined) as never, texte: p.texte || undefined, broll: (p.broll ?? []).filter((b) => b.sortie - b.entree >= 0.8) }));
 		if (!infos.musiques.some((m) => m.id === plan.musique_id)) plan.musique_id = undefined;
 		return plan.passages.length ? plan : null;
 	} catch (e) {

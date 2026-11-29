@@ -119,6 +119,23 @@ describe('montage automatique', () => {
 		expect(st[0].debut).toBeGreaterThanOrEqual(0);
 		expect(st[0].mots.every((m) => m.debut >= 0)).toBe(true);
 	});
+	it('plans de coupe par-dessus la parole (L-cut) et son d’ambiance', () => {
+		const r = construireMontage({
+			rushes, analyses, brief: Brief.parse({}), musiques: [], titreProjet: 'x',
+			plan: { passages: [
+				{ rush_id: 'r1', entree: 5.6, sortie: 9, son: 'normal', broll: [{ rush_id: 'r3', entree: 2, sortie: 4, debut_relatif: 1 }] },
+				{ rush_id: 'r2', entree: 3, sortie: 7, son: 'ambiance' }
+			] }
+		});
+		expect(r.montage.superpositions).toHaveLength(1);
+		const s0 = r.montage.superpositions[0];
+		expect(s0.rush_id).toBe('r3');
+		expect(s0.volume).toBe(0);
+		expect(s0.debut).toBeCloseTo(1);
+		expect(s0.sortie - s0.entree).toBeLessThanOrEqual(2);
+		expect(r.montage.clips[1].volume).toBeCloseTo(0.3);
+		expect(valider(r.montage).ok).toBe(true);
+	});
 	it('sans rushes : montage vide valide', () => {
 		const r = construireMontage({ rushes: [], analyses: {}, brief: Brief.parse({}), musiques: [], titreProjet: 'x' });
 		expect(r.montage.clips).toEqual([]);

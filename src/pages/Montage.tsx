@@ -17,6 +17,8 @@ import { couperA } from '../montage/plan';
 import type { Media } from '../montage/rendu/Composition';
 import { Montage as SchemaMontage, type Montage } from '../montage/schema';
 import { aller } from '../navigation';
+import { abonnerPreparations, associerOriginaux, lienOriginal, listePreparations, originaux } from '../local/file';
+import { useSyncExternalStore } from 'react';
 
 interface Reponse {
 	versions: VersionResume[];
@@ -227,11 +229,18 @@ export default function PageMontage({ id }: { id: string }) {
 	}, [selection]);
 
 	const parId = useMemo(() => Object.fromEntries(rushes.map((r) => [r.id, r])), [rushes]);
+	// Aperçu : la vidéo d'origine si elle est sur cet appareil (rien à attendre), sinon l'aperçu web.
+	const versionOriginaux = useSyncExternalStore(abonnerPreparations, listePreparations);
 	const medias = useMemo(() => {
 		const m: Record<string, Media> = {};
-		for (const r of rushes) if (r.proxy) m[r.id] = { url: r.proxy };
+		for (const r of rushes) {
+			const url = lienOriginal(r.id) ?? r.proxy ?? null;
+			if (url) m[r.id] = { url };
+		}
 		return m;
-	}, [rushes]);
+	}, [rushes, versionOriginaux]);
+	const absents = montage ? [...new Set(montage.clips.map((c) => c.rush_id))].filter((id) => !medias[id]).map((id) => parId[id]).filter(Boolean) : [];
+	const choixOriginaux = useRef<HTMLInputElement>(null);
 	const audios = useMemo(() => Object.fromEntries(musiques.map((m) => [m.id, m.url])), [musiques]);
 	const nomsMusiques = useMemo(() => Object.fromEntries(musiques.map((m) => [m.id, m.nom])), [musiques]);
 	const prets = rushes.filter((r) => r.statut === 'pret');

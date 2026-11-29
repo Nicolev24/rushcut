@@ -4,6 +4,7 @@
 import type { AnalyseRush, Phrase } from './analyse';
 import { HESITATIONS, qualiteA } from './analyse';
 import { longueurPlan, type Brief } from './brief';
+import { affinerPassage } from './affiner';
 import { caleSurBeat, fusionner, placer } from './plan';
 import {
 	Montage,
@@ -42,6 +43,11 @@ export interface PassageIA {
 	texte?: string;
 	style_texte?: Texte['style'];
 	raison?: string;
+	role?: string;
+	/** Son d'origine : parole, ambiance basse sous la musique, ou coupé. */
+	son?: 'normal' | 'ambiance' | 'muet';
+	/** Plans de coupe posés par-dessus ce passage (la voix continue : effet L-cut). */
+	broll?: { rush_id: string; entree: number; sortie: number; debut_relatif: number }[];
 }
 
 export interface PlanIA {
@@ -258,10 +264,11 @@ export function construireMontage(e: Entrees): Resultat {
 		for (const p of e.plan.passages) {
 			const r = parId.get(p.rush_id);
 			if (!r) continue;
-			const entree = Math.max(0, Math.min(p.entree, r.duree - 0.3));
-			const sortie = Math.min(r.duree, Math.max(p.sortie, entree + 0.3));
-			if (sortie - entree < 0.3) continue;
-			passages.push({ rush: r, entree, sortie, score: 1, parole: false, ia: p });
+			// Garde-fous de monteur : jamais de coupe dans un mot ni de phrase coupée net.
+			const af = affinerPassage(p.entree, p.sortie, e.analyses[r.id], r.duree);
+			if (!af) continue;
+			const parle = (e.analyses[r.id]?.phrases ?? []).some((ph) => ph.fin > af.entree + 0.2 && ph.debut < af.sortie - 0.2);
+			passages.push({ rush: r, entree: af.entree, sortie: af.sortie, score: 1, parole: p.son ? p.son === 'normal' && parle : parle, ia: p });
 		}
 	}
 	const parIA = passages.length > 0;
@@ -322,7 +329,7 @@ export function construireMontage(e: Entrees): Resultat {
 			entree,
 			sortie,
 			vitesse: 1,
-			volume: p.rush.son ? (p.parole ? 1 : brief.musique && musiqueChoisie ? 0.35 : 0.8) : 0,
+			volume: !p.rush.son || p.ia?.son === 'muet' ? 0 : p.ia?.son === 'ambiance' ? 0.3 : p.parole ? 1 : brief.musique && musiqueChoisie ? 0.35 : 0.8,
 			transition,
 			effets,
 			cadrage: { x: sujet?.sujet_x ?? 0.5, y: sujet?.sujet_y ?? 0.5, zoom: 1 },
@@ -332,6 +339,21 @@ export function construireMontage(e: Entrees): Resultat {
 	});
 
 	const places = placer(clips);
+
+	// Plans de coupe proposés par l'IA, posés par-dessus les passages parlés (la voix continue).
+	const superpositions: Montage['superpositions'] = [];
+	places.forEach((pl, i) => {
+		for (const b of passages[i]?.ia?.broll ?? []) {
+			const r = parId.get(b.rush_id);
+			if (!r) continue;
+			const debutRel = Math.max(0.3, Math.min(b.debut_relatif, pl.duree - 1));
+			const place = pl.duree - debutRel - 0.2;
+			const entreeB = Math.max(0, Math.min(b.entree, r.duree - 0.5));
+			const longueur = Math.min(b.sortie - entreeB, place, r.duree - entreeB);
+			if (longueur < 0.8) continue;
+			superpositions.push({ id: nid('s'), rush_id: r.id, debut: pl.debut + debutRel, entree: entreeB, sortie: entreeB + longueur, vitesse: 1, volume: 0, cadrage: { x: 0.5, y: 0.5, zoom: 1 } });
+		}
+	});
 	const dureeTotale = places.length ? places[places.length - 1].debut + places[places.length - 1].duree : 0;
 
 	// --- 4. Textes : titre, lieux
@@ -384,6 +406,7 @@ export function construireMontage(e: Entrees): Resultat {
 		format: brief.format,
 		fps: brief.fps,
 		clips,
+		superpositions,
 		textes,
 		sous_titres: {
 			actif: brief.sous_titres && lignesPropres.length > 0,

@@ -13,7 +13,11 @@ export const Moment = z.object({
 	qualite: z.enum(['ok', 'flou', 'tremble', 'sombre', 'surexpose']).default('ok'),
 	score: z.number().min(1).max(10).default(5),
 	sujet_x: z.number().min(0).max(1).default(0.5),
-	sujet_y: z.number().min(0).max(1).default(0.5)
+	sujet_y: z.number().min(0).max(1).default(0.5),
+	/** Grosseur du plan : large, moyen, serre, detail, selfie (face caméra). */
+	cadre: z.string().default(''),
+	/** Mouvement : fixe, panoramique, marche, travelling, drone, tremble. */
+	mouvement: z.string().default('')
 });
 export type Moment = z.infer<typeof Moment>;
 

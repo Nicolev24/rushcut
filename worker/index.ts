@@ -48,7 +48,9 @@ interface Rush {
 const FICHIERS_LOCAUX: Record<string, string> = {
 	'proxy.mp4': 'video/mp4',
 	'miniature.jpg': 'image/jpeg',
-	'vignettes.jpg': 'image/jpeg'
+	'vignettes.jpg': 'image/jpeg',
+	'audio.m4a': 'audio/mp4',
+	...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`planche${i + 1}.jpg`, 'image/jpeg']))
 };
 const MAX_ENVOI_DIRECT = 95 * 1024 * 1024;
 
@@ -341,7 +343,7 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 	}
 
 	// Petite copie fabriquée par l'appareil (rush « local »)
-	if ((p = /^\/rushes\/([a-z0-9]+)\/fichiers\/([a-z]+\.(?:mp4|jpg))(\/debut|\/fin|\/parts\/\d+)?$/.exec(chemin))) {
+	if ((p = /^\/rushes\/([a-z0-9]+)\/fichiers\/([a-z0-9]+\.(?:mp4|jpg|m4a))(\/debut|\/fin|\/parts\/\d+)?$/.exec(chemin))) {
 		const r = await lireRush(env, p[1]);
 		const nomFichier = p[2];
 		const type = FICHIERS_LOCAUX[nomFichier];
@@ -377,23 +379,31 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 		const r = await lireRush(env, p[1]);
 		if (r.source !== 'local') throw new ErreurHttp(400, 'Ce rush n’est pas préparé sur l’appareil.');
 		const dossier = dossierRush(r.projet_id, r.id);
-		const cles = { proxy: `${dossier}proxy.mp4`, miniature: `${dossier}miniature.jpg`, vignettes: `${dossier}vignettes.jpg` };
-		for (const cle of Object.values(cles)) {
-			if (!(await env.FICHIERS.head(cle))) throw new ErreurHttp(409, 'La petite copie de cette vidéo n’est pas complète. Réessaie.');
-		}
-		const { metadonnees } = (await req.json()) as { metadonnees?: unknown };
+		// La petite copie vidéo est facultative (import rapide : son + images clés).
+		const liste = await env.FICHIERS.list({ prefix: dossier });
+		const presents = new Set(liste.objects.map((o) => o.key.slice(dossier.length)));
+		if (!presents.has('miniature.jpg') || !presents.has('vignettes.jpg')) throw new ErreurHttp(409, 'Les images de cette vidéo ne sont pas complètes. Réessaie.');
+		const { metadonnees } = (await req.json()) as { metadonnees?: Record<string, unknown> };
 		await majRush(env, r.id, {
 			statut: 'pret',
 			etape: 'pret',
 			progression: 1,
 			message_erreur: null,
-			cle_proxy: cles.proxy,
-			cle_miniature: cles.miniature,
-			cle_vignettes: cles.vignettes,
-			metadonnees: metadonnees ? JSON.stringify(metadonnees).slice(0, 20000) : null
+			cle_proxy: presents.has('proxy.mp4') ? `${dossier}proxy.mp4` : null,
+			cle_miniature: `${dossier}miniature.jpg`,
+			cle_vignettes: `${dossier}vignettes.jpg`,
+			metadonnees: metadonnees ? JSON.stringify({ ...metadonnees, fichiers: [...presents] }).slice(0, 60000) : null
 		});
 		await env.DB.prepare('update projets set maj_le = ? where id = ?').bind(maintenant(), r.projet_id).run();
 		return json({ rush: await rushPublic(env, await lireRush(env, r.id)) });
+	}
+
+	if ((p = /^\/rushes\/([a-z0-9]+)\/proxy-local$/.exec(chemin)) && m === 'POST') {
+		const r = await lireRush(env, p[1]);
+		const cle = `${dossierRush(r.projet_id, r.id)}proxy.mp4`;
+		if (!(await env.FICHIERS.head(cle))) throw new ErreurHttp(409, 'Aperçu introuvable.');
+		await majRush(env, r.id, { cle_proxy: cle });
+		return json({ ok: true });
 	}
 
 	if ((p = /^\/rushes\/([a-z0-9]+)\/relancer$/.exec(chemin)) && m === 'POST') {

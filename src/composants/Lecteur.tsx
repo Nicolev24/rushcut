@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { Rush } from '../api';
 import { date, duree, taille } from '../format';
 import { Fermer, Poubelle } from './Icones';
+import { lienOriginal } from '../local/file';
 
 export default function Lecteur({ rush, onFermer, onSupprimer }: { rush: Rush; onFermer: () => void; onSupprimer: () => void }) {
 	const video = useRef<HTMLVideoElement>(null);
 	const [confirmer, setConfirmer] = useState(false);
 	const [erreur, setErreur] = useState(false);
 	const m = rush.metadonnees;
+	const source = lienOriginal(rush.id) ?? rush.proxy;
 
 	useEffect(() => {
 		const touche = (e: KeyboardEvent) => e.key === 'Escape' && onFermer();
@@ -43,10 +45,10 @@ export default function Lecteur({ rush, onFermer, onSupprimer }: { rush: Rush; o
 			</div>
 
 			<div className="flex min-h-0 flex-1 items-center justify-center px-2">
-				{rush.proxy && !erreur ? (
+				{source && !erreur ? (
 					<video
 						ref={video}
-						src={rush.proxy}
+						src={source}
 						poster={rush.miniature ?? undefined}
 						controls
 						playsInline
@@ -55,7 +57,10 @@ export default function Lecteur({ rush, onFermer, onSupprimer }: { rush: Rush; o
 						onError={() => setErreur(true)}
 					/>
 				) : (
-					<p className="text-doux">Lecture impossible pour le moment. Ferme puis rouvre le rush.</p>
+					<div className="max-w-sm space-y-3 text-center">
+						{rush.miniature && <img src={rush.miniature} alt="" className="mx-auto max-h-[40dvh] rounded-xl" />}
+						<p className="text-doux">{erreur ? 'Lecture impossible pour le moment.' : 'Cette vidéo est sur ton autre appareil. Rechoisis-la ici (bouton « Ajouter des vidéos ») pour la voir, ou attends que son aperçu web soit prêt.'}</p>
+					</div>
 				)}
 			</div>
 

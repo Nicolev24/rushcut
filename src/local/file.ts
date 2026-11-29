@@ -172,24 +172,61 @@ async function preparerUne(p: Preparation) {
 	maj(p, { rushId: rush.id });
 	originaux.set(rush.id, p.fichier);
 	if (rush.statut === 'pret') {
-		maj(p, { etat: 'fini', progression: 1, message: 'Déjà préparée' });
+		maj(p, { etat: 'fini', progression: 1, message: 'Déjà importée' });
+		if (!rush.proxy) aProxifier.push({ rushId: rush.id, fichier: p.fichier, projetId: p.projetId });
 		return;
 	}
-	// Le moteur vidéo n'est chargé qu'au premier besoin (l'app s'ouvre plus vite).
-	const { preparerSurAppareil } = await import('./preparer');
-	const r = await preparerSurAppareil(p.fichier, (etape, x) => {
-		if (etape === 'conversion') maj(p, { etat: 'conversion', progression: x });
-		else if (etape === 'images') maj(p, { etat: 'images', progression: x });
+	// Import rapide : son + images clés seulement (le moteur vidéo n'est chargé qu'au premier besoin).
+	const { preparerRapide } = await import('./rapide');
+	const r = await preparerRapide(p.fichier, (etape, x) => {
+		if (etape === 'images') maj(p, { etat: 'images', progression: x * 0.6 });
+		else if (etape === 'son') maj(p, { etat: 'conversion', progression: 0.6 + x * 0.3 });
 	});
-	maj(p, { etat: 'envoi', progression: 0 });
-	const total = r.proxy.size + r.miniature.size + r.vignettes.size;
+	maj(p, { etat: 'envoi', progression: 0.9 });
 	await envoyerFichier(rush.id, 'miniature.jpg', r.miniature);
 	await envoyerFichier(rush.id, 'vignettes.jpg', r.vignettes);
-	await envoyerFichier(rush.id, 'proxy.mp4', r.proxy, (x) =>
-		maj(p, { progression: (r.miniature.size + r.vignettes.size + x * r.proxy.size) / total })
-	);
+	for (const [k, b] of r.planches.entries()) await envoyerFichier(rush.id, `planche${k + 1}.jpg`, b);
+	if (r.audio) await envoyerFichier(rush.id, 'audio.m4a', r.audio, (x) => maj(p, { progression: 0.9 + x * 0.1 }));
 	await appel(`/rushes/${rush.id}/pret-local`, { method: 'POST', body: JSON.stringify({ metadonnees: r.metadonnees }) });
 	maj(p, { etat: 'fini', progression: 1 });
+	aProxifier.push({ rushId: rush.id, fichier: p.fichier, projetId: p.projetId });
+}
+
+// ------------------------------------------------------------------ aperçu web (en arrière-plan)
+// Petite copie vidéo pour revoir le montage sur un autre appareil ou après avoir fermé l'app.
+// Facultative : sur cet appareil, l'éditeur lit directement la vidéo d'origine.
+
+const aProxifier: { rushId: string; fichier: File; projetId: string }[] = [];
+let apercuEnCours: { nom: string; progression: number } | null = null;
+let restants = 0;
+export function etatApercu() {
+	return apercuEnCours ? { ...apercuEnCours, restants } : null;
+}
+
+async function fabriquerApercus() {
+	while (aProxifier.length) {
+		if (liste.some((x) => x.etat === 'attente')) return; // les imports passent d'abord
+		const t = aProxifier.shift()!;
+		restants = aProxifier.length;
+		apercuEnCours = { nom: t.fichier.name, progression: 0 };
+		publier();
+		try {
+			const { preparerSurAppareil } = await import('./preparer');
+			const r = await preparerSurAppareil(t.fichier, (etape, x) => {
+				if (etape === 'conversion' && apercuEnCours) {
+					apercuEnCours = { ...apercuEnCours, progression: x };
+					publier();
+				}
+			}, undefined, true);
+			await envoyerFichier(t.rushId, 'proxy.mp4', r.proxy);
+			await appel(`/rushes/${t.rushId}/proxy-local`, { method: 'POST' });
+			surFin.forEach((f) => f(t.projetId));
+		} catch (e) {
+			console.warn('aperçu web non fabriqué', e);
+		}
+	}
+	apercuEnCours = null;
+	publier();
 }
 
 async function traiter() {
@@ -221,8 +258,32 @@ async function traiter() {
 			}
 			surFin.forEach((f) => f(p.projetId));
 		}
+		await fabriquerApercus();
 	} finally {
 		enCours = false;
 		liberer();
 	}
+}
+
+// ------------------------------------------------------------------ lecture des vidéos d'origine
+const liensOriginaux = new Map<string, string>();
+/** Adresse locale de la vidéo d'origine (si elle a été choisie pendant cette séance). */
+export function lienOriginal(rushId: string): string | null {
+	const f = originaux.get(rushId);
+	if (!f) return null;
+	if (!liensOriginaux.has(rushId)) liensOriginaux.set(rushId, URL.createObjectURL(f));
+	return liensOriginaux.get(rushId)!;
+}
+/** Associe des fichiers choisis aux rushes du projet (même nom et même taille). */
+export function associerOriginaux(fichiers: File[], rushes: { id: string; nom_fichier: string; taille: number }[]): number {
+	let n = 0;
+	for (const r of rushes) {
+		const f = fichiers.find((x) => x.name === r.nom_fichier && x.size === r.taille) ?? fichiers.find((x) => x.name === r.nom_fichier);
+		if (f && !originaux.has(r.id)) {
+			originaux.set(r.id, f);
+			n++;
+		}
+	}
+	if (n) publier();
+	return n;
 }

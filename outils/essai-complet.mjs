@@ -58,12 +58,22 @@ for (const [i, r] of rushes.entries()) {
 	ff('-i', proxy, '-frames:v', '1', '-vf', 'scale=-2:270', join(D, `m${i}.jpg`));
 	ff('-i', proxy, '-frames:v', '1', '-vf', 'scale=-2:90', join(D, `v${i}.jpg`));
 	const { rush } = await post(`/projets/${projet.id}/rushes`, { mode: 'local', nom_fichier: r.nom, taille: 1e8 + i, type_mime: 'video/mp4' });
-	await put(`/rushes/${rush.id}/fichiers/proxy.mp4`, proxy, 'video/mp4');
+	let rapide = {};
+	if (i === 1) {
+		// Import rapide (comme sur l'iPad) : son seul + planche d'images clés, pas de vidéo.
+		const son = join(D, 'son1.m4a');
+		ff('-i', proxy, '-vn', '-ac', '1', '-ar', '24000', '-c:a', 'aac', son);
+		await put(`/rushes/${rush.id}/fichiers/audio.m4a`, son, 'audio/mp4');
+		const pl = join(D, 'planche1.jpg');
+		ff('-i', proxy, '-vf', 'fps=1/2.5,scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:(ow-iw)/2:(oh-ih)/2,tile=3x3', '-frames:v', '1', pl);
+		await put(`/rushes/${rush.id}/fichiers/planche1.jpg`, pl, 'image/jpeg');
+		rapide = { cles: [0.5, 3, 5.5], mesures: [{ t: 0.5, luminosite: 0.5, nettete: 1, mouvement: 0, son_db: -60 }], plans: [] };
+	} else await put(`/rushes/${rush.id}/fichiers/proxy.mp4`, proxy, 'video/mp4');
 	await put(`/rushes/${rush.id}/fichiers/miniature.jpg`, join(D, `m${i}.jpg`), 'image/jpeg');
 	await put(`/rushes/${rush.id}/fichiers/vignettes.jpg`, join(D, `v${i}.jpg`), 'image/jpeg');
 	const [l, h] = r.src.match(/size=(\d+)x(\d+)/).slice(1).map(Number);
 	await post(`/rushes/${rush.id}/pret-local`, {
-		metadonnees: { duree: r.duree, largeur: l * 4, hauteur: h * 4, orientation: l > h ? 'paysage' : 'portrait', fps: 60, fps_cible: 60, codec: 'hevc', hdr: null, dolby_vision: false, date_prise: `2026-10-1${i}T09:00:00Z`, gps: null, appareil: null, son: Boolean(r.son) }
+		metadonnees: { duree: r.duree, largeur: l * 4, hauteur: h * 4, orientation: l > h ? 'paysage' : 'portrait', fps: 60, fps_cible: 60, codec: 'hevc', hdr: null, dolby_vision: false, date_prise: `2026-10-1${i}T09:00:00Z`, gps: null, appareil: null, son: Boolean(r.son), ...rapide }
 	});
 	r.id = rush.id;
 	r.proxy = proxy;
@@ -101,6 +111,7 @@ if (!sansExport) {
 	console.log('passages à envoyer :', segments.length);
 	for (const s of segments) {
 		const r = rushes.find((x) => x.id === s.rush_id);
+		if (!r) throw new Error('rush introuvable');
 		const seg = join(D, `seg_${s.plan_id}.mp4`);
 		ff('-ss', String(s.entree), '-i', r.proxy, '-t', String(s.sortie - s.entree), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', seg);
 		await put(`/exports/${ex.id}/segments/${s.plan_id}`, seg, 'video/mp4');
