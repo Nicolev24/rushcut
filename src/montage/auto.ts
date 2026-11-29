@@ -5,6 +5,7 @@ import type { AnalyseRush, Phrase } from './analyse';
 import { HESITATIONS, qualiteA } from './analyse';
 import { longueurPlan, type Brief } from './brief';
 import { affinerPassage } from './affiner';
+import { gardeFous } from './gardefous';
 import { caleSurBeat, fusionner, placer } from './plan';
 import {
 	Montage,
@@ -271,6 +272,20 @@ export function construireMontage(e: Entrees): Resultat {
 			passages.push({ rush: r, entree: af.entree, sortie: af.sortie, score: 1, parole: p.son ? p.son === 'normal' && parle : parle, ia: p });
 		}
 	}
+	// Deux phrases qui se suivent dans la même prise = un seul plan (pas de micro-coupe inutile).
+	passages = passages.reduce<typeof passages>((acc, p) => {
+		const prec = acc[acc.length - 1];
+		const ecart = prec ? p.entree - prec.sortie : 99;
+		if (prec && prec.rush.id === p.rush.id && ecart > -0.15 && ecart < 0.7 && (!p.ia?.transition || p.ia.transition === 'coupe') && !p.ia?.texte) {
+			const decalage = prec.sortie - prec.entree + Math.max(0, ecart);
+			prec.sortie = Math.max(prec.sortie, p.sortie);
+			prec.parole = prec.parole || p.parole;
+			if (prec.ia && p.ia?.broll?.length) prec.ia = { ...prec.ia, broll: [...(prec.ia.broll ?? []), ...p.ia.broll.map((b) => ({ ...b, debut_relatif: b.debut_relatif + decalage }))] };
+			return acc;
+		}
+		acc.push({ ...p });
+		return acc;
+	}, []);
 	const parIA = passages.length > 0;
 	let candidats: Candidat[] = [];
 	if (!parIA) {
@@ -404,7 +419,7 @@ export function construireMontage(e: Entrees): Resultat {
 		.filter((l) => l.fin - l.debut > 0.05 && l.texte.trim())
 		.map((l) => ({ ...l, texte: l.texte.slice(0, 300), mots: l.mots.filter((m) => m.fin >= m.debut).map((m) => ({ ...m, texte: m.texte.slice(0, 80) })) }));
 
-	const montage = Montage.parse({
+	const montageBrut = Montage.parse({
 		titre: (titre || 'Mon montage').slice(0, 120),
 		format: brief.format,
 		fps: brief.fps,
@@ -423,6 +438,8 @@ export function construireMontage(e: Entrees): Resultat {
 		parole: fusionner(parole, 0.4),
 		beats: beatsMusique.filter((b) => b <= dureeTotale)
 	});
+	// Garde-fous : parole toujours audible, textes jamais sur les sous-titres, effets avec retenue.
+	const montage = Montage.parse(gardeFous(montageBrut, e.analyses, new Set(e.rushes.filter((r) => r.son).map((r) => r.id))));
 
 	// --- 6. Résumé en français
 	const dureeRushes = rushes.reduce((s, r) => s + r.duree, 0);

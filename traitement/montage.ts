@@ -12,13 +12,15 @@ import { dureeMontage } from '../src/montage/plan';
 import { EFFETS, LOOKS, Montage, STYLES_TEXTE, TRANSITIONS, valider } from '../src/montage/schema';
 import { analyserVideo, extraireAudio, instantsCles, planches } from './analyser';
 import { MANUEL_MONTEUR } from './regles';
+import { derusher, dureePassages, ajusterDuree, passagesDepuisChoix, texteDerushage, trierRushes, type ChoixIA } from '../src/montage/derushage';
+import { gardeFous } from '../src/montage/gardefous';
 import { ClaudeIndisponible, Definitif, abonnementClaude, api, claudeJson, lancer, lireJson, marquerSignale, postJson, telecharger, verifierApi } from './commun';
 
 const GEN = process.env.GENERATION_ID ?? '';
 if (!/^[a-z0-9]+$/.test(GEN)) throw new Error('generation_id invalide');
 verifierApi();
 const DOSSIER = process.env.DOSSIER_TRAVAIL ?? '/tmp/rushcut-montage';
-const VERSION_ANALYSE = 2; // 2 : grosseur de plan et mouvement dans la description des images
+const VERSION_ANALYSE = 3; // 2 : grosseur de plan et mouvement ; 3 : transcription refaite (langue fiable, voix faibles)
 
 interface RushServeur {
 	id: string;
@@ -161,13 +163,14 @@ async function analyserRush(r: RushServeur, dossier: string, wav: Map<string, st
 	const duree = r.metadonnees?.duree ?? ancienne?.duree ?? 0;
 	const im = await imagesEtMesures(r, dossier, duree);
 	// Son : on garde la transcription déjà faite, sinon on prépare le son pour Whisper.
-	if (!ancienne?.phrases.length && r.metadonnees?.son !== false) {
+	if ((!ancienne?.phrases.length || ancienne.version < 3) && r.metadonnees?.son !== false) {
 		const wavF = join(dossier, `${r.id}.wav`);
 		const source = im.video ?? (r.audio ? join(dossier, `${r.id}-son.m4a`) : null);
 		if (source && !im.video && r.audio) await telecharger(r.audio, source);
 		if (source && (await extraireAudio(source, wavF))) wav.set(r.id, wavF);
 	}
-	const vision = await decrireImages(r, im.dossierImages, im.fichiers, im.instants, duree);
+	// Description des images déjà faite (version 2+) : on la garde (économise l'abonnement).
+	const vision = ancienne?.vision && ancienne.version >= 2 ? null : await decrireImages(r, im.dossierImages, im.fichiers, im.instants, duree);
 	let moments = vision?.moments ?? ancienne?.moments ?? [];
 	if (!moments.length && r.metadonnees?.gps) {
 		const lieu = await nomDuLieu(r.metadonnees.gps);
@@ -255,57 +258,49 @@ async function analyserTout(infos: Infos): Promise<Record<string, AnalyseRush>> 
 const SCHEMA_PLAN = {
 	type: 'object',
 	properties: {
-		reflexion: { type: 'string', description: 'Ton raisonnement de monteur : histoire, meilleurs moments, ce que tu coupes et pourquoi, structure' },
+		reflexion: { type: 'string', description: 'Ton raisonnement de monteur, puis le calcul de la durée totale des passages choisis' },
 		titre: { type: 'string' },
 		resume: { type: 'string', description: 'Ce que tu as fait, en une ou deux phrases simples, pour Nicolas' },
 		musique_id: { type: 'string', description: 'id du morceau choisi, ou chaîne vide' },
 		look: { type: 'string', enum: [...LOOKS] },
+		duree_totale: { type: 'number', description: 'Somme des durées des passages choisis, en secondes' },
 		passages: {
 			type: 'array',
 			items: {
 				type: 'object',
 				properties: {
-					rush_id: { type: 'string' },
-					entree: { type: 'number' },
-					sortie: { type: 'number' },
+					c: { type: 'string', description: 'Numéro du passage du dérushage (ex. C12)' },
+					entree: { type: ['number', 'null'], description: 'Seulement pour raccourcir un passage [image] : nouveau début (s), sinon null' },
+					sortie: { type: ['number', 'null'], description: 'Seulement pour raccourcir un passage [image] : nouvelle fin (s), sinon null' },
 					role: { type: 'string', enum: ['accroche', 'titre', 'etablissement', 'parole', 'action', 'detail', 'emotion', 'respiration', 'fin', 'appel_action'] },
 					son: { type: 'string', enum: ['normal', 'ambiance', 'muet'] },
 					transition: { type: 'string', enum: [...TRANSITIONS] },
 					effet: { type: 'string', enum: ['', ...EFFETS] },
-					texte: { type: 'string', description: 'Texte à l’écran sur ce plan (lieu, titre…) ou chaîne vide — rare, court et sobre' },
+					texte: { type: 'string', description: 'Texte à l’écran sur ce plan ou chaîne vide — rare, court et sobre' },
 					style_texte: { type: 'string', enum: [...STYLES_TEXTE] },
 					broll: {
 						type: 'array',
-						description: 'Plans de coupe posés par-dessus ce passage parlé (la voix continue). Vide si inutile.',
-						items: {
-							type: 'object',
-							properties: { rush_id: { type: 'string' }, entree: { type: 'number' }, sortie: { type: 'number' }, debut_relatif: { type: 'number' } },
-							required: ['rush_id', 'entree', 'sortie', 'debut_relatif']
-						}
+						description: 'Passages [image] posés par-dessus ce passage parlé (la voix continue). Vide si inutile.',
+						items: { type: 'object', properties: { c: { type: 'string' }, debut_relatif: { type: 'number' } }, required: ['c', 'debut_relatif'] }
 					},
 					raison: { type: 'string' }
 				},
-				required: ['rush_id', 'entree', 'sortie', 'role', 'son', 'transition', 'effet', 'texte', 'broll', 'raison']
+				required: ['c', 'entree', 'sortie', 'role', 'son', 'transition', 'effet', 'texte', 'broll', 'raison']
 			}
 		}
 	},
-	required: ['reflexion', 'titre', 'resume', 'passages', 'musique_id', 'look']
+	required: ['reflexion', 'titre', 'resume', 'duree_totale', 'passages', 'musique_id', 'look']
 };
 
 function decrireRushes(rushes: InfoRush[], analyses: Record<string, AnalyseRush>, maxCar = 90000): string {
 	const parRush = Math.floor(maxCar / Math.max(1, rushes.length));
-	return rushes
-		.map((r) => {
+	return trierRushes(rushes)
+		.map((r, i) => {
 			const a = analyses[r.id];
-			const lignes = [`### Rush ${r.id} — « ${r.nom} » — ${r.duree.toFixed(1)} s — ${r.orientation}${r.date ? ` — filmé le ${r.date}` : ''}${r.son ? '' : ' — sans son'}`];
+			const lignes = [`### R${i + 1} (id ${r.id}) — « ${r.nom} » — ${r.duree.toFixed(1)} s${r.son ? '' : ' — sans son'}`];
 			if (a?.resume) lignes.push(`Résumé : ${a.resume}`);
-			if (a?.moments.length)
-				lignes.push('Images : ' + a.moments.map((m) => `[${m.t.toFixed(1)}s] ${m.description}${m.lieu ? ` (${m.lieu})` : ''}${m.cadre ? ` — plan ${m.cadre}` : ''}${m.mouvement ? `, ${m.mouvement}` : ''} — ${m.qualite}, ${m.score}/10`).join(' | '));
+			if (a?.moments.length) lignes.push('Images : ' + a.moments.map((m) => `[${m.t.toFixed(1)}s] ${m.description}${m.cadre ? ` — plan ${m.cadre}` : ''} — ${m.qualite}, ${m.score}/10`).join(' | '));
 			if (a?.phrases.length) lignes.push('Parole : ' + a.phrases.map((p) => `[${p.debut.toFixed(2)}–${p.fin.toFixed(2)}] ${p.texte}`).join(' '));
-			if (a?.hesitations.length) lignes.push(`Hésitations (« euh ») à : ${a.hesitations.map(([d]) => d.toFixed(1)).join(', ')} s`);
-			if (a?.plans.length) lignes.push(`Changements de plan à : ${a.plans.map((t) => t.toFixed(1)).join(', ')} s`);
-			const mauvais = a?.mesures.filter((m) => m.nettete < 0.2 || m.luminosite < 0.12 || m.luminosite > 0.93).map((m) => m.t.toFixed(0));
-			if (mauvais?.length) lignes.push(`Secondes floues/sombres/surexposées : ${mauvais.join(', ')}`);
 			return lignes.join('\n').slice(0, parRush);
 		})
 		.join('\n\n');
@@ -313,33 +308,68 @@ function decrireRushes(rushes: InfoRush[], analyses: Record<string, AnalyseRush>
 
 async function planParClaude(infos: Infos, rushes: InfoRush[], analyses: Record<string, AnalyseRush>, brief: Brief): Promise<PlanIA | null> {
 	if (!abonnementClaude()) return null;
+	const candidats = derusher(rushes, analyses, brief);
+	if (!candidats.length) return null;
+	const total = candidats.reduce((s, c) => s + c.duree, 0);
+	const cible = Math.min(brief.duree_cible, total);
+	const mini = Math.round(cible * 0.85);
+	const maxi = Math.round(cible * 1.15);
 	const musiques = infos.musiques.map((m) => `- ${m.id} : « ${m.nom} », ${Math.round(m.duree)} s, ${m.bpm ? `${Math.round(m.bpm)} BPM, ` : ''}énergie ${m.energie !== null ? Math.round(m.energie * 10) + '/10' : '?'}, ambiances : ${m.ambiances.join(', ') || '—'}`).join('\n');
 	const L = brief.rythme === 'dynamique' ? '1 à 3 s' : brief.rythme === 'calme' ? '4 à 9 s' : '2 à 6 s';
 	const prompt = `## Le brief de Nicolas
 ${brief.texte || '(pas de texte : fais au mieux avec les rushes)'}
 Titre souhaité : ${brief.titre || infos.projet.nom}
-Durée visée : ${brief.duree_cible} s (±15 %) — format ${brief.format} — plateforme ${brief.plateforme}
-Rythme : ${brief.rythme} (plans visuels de ${L} en général, variés) — ambiance : ${brief.ambiance}
-Ordre : ${brief.chronologique ? 'chronologique' : 'construis la meilleure histoire'} — titres de lieux : ${brief.titres_lieux ? 'oui, sobres' : 'non'} — garder la parole : ${brief.garder_parole ? 'oui' : 'non, surtout des images'}
-Musique : ${brief.musique ? `oui${brief.musique_style ? ` (style souhaité : ${brief.musique_style})` : ''} — choisis le morceau le plus juste` : 'non'}
+DURÉE DU MONTAGE : entre ${mini} et ${maxi} secondes (visée : ${Math.round(cible)} s). Le dérushage contient ${Math.round(total)} s utilisables.
+Format ${brief.format} — plateforme ${brief.plateforme} — rythme ${brief.rythme} (plans [image] de ${L}, variés) — ambiance ${brief.ambiance}
+Ordre : ${brief.chronologique ? 'chronologique' : 'construis la meilleure histoire'} — titres de lieux : ${brief.titres_lieux ? 'oui, sobres' : 'non'} — garder la parole : ${brief.garder_parole ? 'oui, c’est le cœur de la vidéo' : 'non, surtout des images'} — sous-titres : ${brief.sous_titres ? 'oui (en bas de l’image)' : 'non'}
+Musique : ${brief.musique ? `oui${brief.musique_style ? ` (style souhaité : ${brief.musique_style})` : ''} — choisis le morceau le plus juste` : 'non : le son réel reste partout'}
 
 ## Musiques disponibles
 ${musiques || '(aucune)'}
 
-## Rushes (temps en secondes dans chaque rush)
-${decrireRushes(rushes, analyses)}
+## Dérushage (passages utilisables, dans l'ordre de tournage)
+${texteDerushage(candidats, rushes, analyses)}
 
-Monte cette vidéo comme le ferait un excellent monteur humain, en suivant ton manuel. Donne les passages dans l'ordre du montage.`;
-	try {
-		const plan = await claudeJson<PlanIA & { reflexion?: string; passages: (PlanIA['passages'][number] & { effet?: string })[] }>({ systeme: MANUEL_MONTEUR, prompt, schema: SCHEMA_PLAN, modele: 'sonnet', delaiMs: 12 * 60 * 1000 });
-		if (plan.reflexion) console.log(`réflexion du monteur : ${plan.reflexion.length} caractères`);
-		plan.passages = plan.passages.map((p) => ({ ...p, effet: (p.effet || undefined) as never, texte: p.texte || undefined, broll: (p.broll ?? []).filter((b) => b.sortie - b.entree >= 0.8) }));
-		if (!infos.musiques.some((m) => m.id === plan.musique_id)) plan.musique_id = undefined;
-		return plan.passages.length ? plan : null;
-	} catch (e) {
-		console.log('plan IA indisponible :', (e as Error).message.slice(0, 300));
-		return null;
+Monte cette vidéo comme un excellent monteur humain, en suivant ton manuel. Donne les passages dans l'ordre du montage, par leur numéro. Vérifie que la somme des durées est entre ${mini} et ${maxi} s.`;
+
+	type Reponse = PlanIA & { reflexion?: string; duree_totale?: number; passages: never[]; choix?: never };
+	let messages = prompt;
+	for (let essai = 1; essai <= 3; essai++) {
+		try {
+			const r = await claudeJson<Omit<Reponse, 'passages'> & { passages: ChoixIA[] }>({ systeme: MANUEL_MONTEUR, prompt: messages, schema: SCHEMA_PLAN, modele: 'sonnet', delaiMs: 12 * 60 * 1000 });
+			let choisis = passagesDepuisChoix(r.passages ?? [], candidats);
+			const duree = dureePassages(choisis);
+			console.log(`plan du monteur (essai ${essai}) : ${choisis.length} passages, ${Math.round(duree)} s pour ${Math.round(cible)} s visées`);
+			if ((duree < mini || duree > maxi) && essai < 3) {
+				messages = `${prompt}\n\n## Correction demandée\nTa proposition précédente faisait ${Math.round(duree)} s (${choisis.length} passages : ${choisis.map((c) => c.candidat.id).join(', ')}). Elle doit faire entre ${mini} et ${maxi} s. ${duree < mini ? 'Ajoute des passages pertinents' : 'Retire les passages les moins utiles'} et renvoie le montage complet corrigé.`;
+				continue;
+			}
+			choisis = ajusterDuree(choisis, candidats, cible, brief.garder_parole);
+			return {
+				titre: r.titre,
+				resume: r.resume,
+				look: r.look,
+				musique_id: infos.musiques.some((m) => m.id === r.musique_id) ? r.musique_id : undefined,
+				passages: choisis.map((p) => ({
+					rush_id: p.rush_id,
+					entree: p.entree,
+					sortie: p.sortie,
+					role: p.choix.role,
+					son: p.candidat.type === 'parole' ? 'normal' : p.choix.son,
+					transition: (p.choix.transition as never) || undefined,
+					effet: (p.choix.effet as never) || undefined,
+					texte: p.choix.texte || undefined,
+					style_texte: (p.choix.style_texte as never) || undefined,
+					broll: p.broll,
+					raison: p.choix.raison
+				}))
+			};
+		} catch (e) {
+			console.log('plan IA indisponible :', (e as Error).message.slice(0, 300));
+			return null;
+		}
 	}
+	return null;
 }
 
 // ------------------------------------------------------------------ chat et traduction
@@ -352,7 +382,10 @@ async function modifierParChat(infos: Infos, analyses: Record<string, AnalyseRus
 	const avant = Montage.parse(infos.montage ?? {});
 	const demande = (infos.demande.demande ?? '').trim();
 	if (!demande) throw new MessageFr('Écris ce que tu veux changer.');
-	const systeme = `Tu es le monteur vidéo de Nicolas. Il te demande une modification de son montage. Le montage est un JSON (clips = piste principale dans l'ordre, entree/sortie en secondes dans le rush ; textes, musiques, look, sous_titres.style/actif/langue). Applique la demande, et seulement elle, puis renvoie le montage COMPLET modifié et une explication courte en français de ce que tu as changé. Garde les id existants. Pour raccourcir, retire ou raccourcis des plans sans couper une phrase. Pour une nouvelle version au format différent, change « format ». Ne touche pas à « parole », « beats » ni aux lignes de sous-titres (elles sont recalculées).`;
+	const systeme = `${MANUEL_MONTEUR}
+
+# Ta mission maintenant
+Tu es le monteur vidéo de Nicolas. Il te demande une modification de son montage. Le montage est un JSON (clips = piste principale dans l'ordre, entree/sortie en secondes dans le rush ; textes, musiques, look, sous_titres.style/actif/langue). Applique la demande, et seulement elle, puis renvoie le montage COMPLET modifié et une explication courte en français de ce que tu as changé. Garde les id existants. Pour raccourcir, retire ou raccourcis des plans sans couper une phrase. Pour une nouvelle version au format différent, change « format ». Ne touche pas à « parole », « beats » ni aux lignes de sous-titres (elles sont recalculées).`;
 	const prompt = `## Demande\n${demande}\n\n## Montage actuel (durée ${dureeMontage(avant).toFixed(1)} s)\n${JSON.stringify(montageCompact(avant))}\n\n## Musiques disponibles\n${infos.musiques.map((m) => `- ${m.id} : ${m.nom} (énergie ${m.energie ?? '?'}, ${m.ambiances.join(', ')})`).join('\n') || '(aucune)'}\n\n## Rushes\n${decrireRushes(rushes, analyses, 40000)}`;
 	const schema = { type: 'object', properties: { explication: { type: 'string' }, montage: { type: 'object' } }, required: ['explication', 'montage'] };
 	let derniere = '';
@@ -367,7 +400,8 @@ async function modifierParChat(infos: Infos, analyses: Record<string, AnalyseRus
 		const v = valider(brut);
 		if (v.ok) {
 			const plansChanges = JSON.stringify(v.montage.clips) !== JSON.stringify(avant.clips);
-			return { montage: plansChanges ? rafraichirParole(v.montage, analyses, true) : { ...v.montage, parole: avant.parole }, resume: r.explication };
+			const fini = plansChanges ? rafraichirParole(v.montage, analyses, true) : { ...v.montage, parole: avant.parole };
+			return { montage: Montage.parse(gardeFous(fini, analyses, new Set(rushes.filter((x) => x.son).map((x) => x.id)))), resume: r.explication };
 		}
 		derniere = v.erreurs.join(' ; ');
 	}

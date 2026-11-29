@@ -44,6 +44,30 @@ def choisir_langues(modele: WhisperModel, sons: list) -> list:
     return choix
 
 
+HALLUCINATIONS = ("sous-titrage", "sous-titres réalisés", "merci d'avoir regardé", "abonnez-vous", "thanks for watching",
+                  "amara.org", "ondertiteling")
+
+
+def transcrire_un(modele: WhisperModel, audio: np.ndarray, langue: str, vad: bool) -> list:
+    segments, _ = modele.transcribe(audio, language=langue, word_timestamps=True, vad_filter=vad,
+                                    vad_parameters={"min_silence_duration_ms": 500, "threshold": 0.35} if vad else None,
+                                    beam_size=3, condition_on_previous_text=False)
+    phrases = []
+    for s in segments:
+        texte = s.text.strip()
+        if not texte:
+            continue
+        # Phrases inventées par Whisper sur du silence : on les écarte.
+        if s.no_speech_prob > 0.6 and s.avg_logprob < -0.8:
+            continue
+        if any(h in texte.lower() for h in HALLUCINATIONS):
+            continue
+        mots = [{"debut": round(m.start, 3), "fin": round(m.end, 3), "texte": m.word.strip()}
+                for m in (s.words or []) if m.word.strip()]
+        phrases.append({"debut": round(s.start, 3), "fin": round(s.end, 3), "texte": texte, "mots": mots})
+    return phrases
+
+
 def main() -> None:
     sortie, fichiers = sys.argv[1], sys.argv[2:]
     modele = WhisperModel(os.environ.get("MODELE_WHISPER", "small"), device="cpu", compute_type="int8",
@@ -54,15 +78,10 @@ def main() -> None:
     resultats = {}
     for i, chemin in enumerate(fichiers, 1):
         try:
-            segments, info = modele.transcribe(sons[i - 1], language=langues[i - 1], word_timestamps=True, vad_filter=True,
-                                               vad_parameters={"min_silence_duration_ms": 500}, beam_size=3)
-            phrases = []
-            for s in segments:
-                mots = [{"debut": round(m.start, 3), "fin": round(m.end, 3), "texte": m.word.strip()}
-                        for m in (s.words or []) if m.word.strip()]
-                texte = s.text.strip()
-                if texte:
-                    phrases.append({"debut": round(s.start, 3), "fin": round(s.end, 3), "texte": texte, "mots": mots})
+            phrases = transcrire_un(modele, sons[i - 1], langues[i - 1], vad=True)
+            if not phrases:
+                # Voix faible ou lointaine : le filtre de silence a pu tout retirer, on réessaie sans lui.
+                phrases = transcrire_un(modele, sons[i - 1], langues[i - 1], vad=False)
             langue = langues[i - 1] if phrases else None
             resultats[os.path.basename(chemin)] = {"langue": langue, "phrases": phrases}
         except Exception as e:  # un fichier illisible ne bloque pas les autres

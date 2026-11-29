@@ -99,6 +99,9 @@ for (const r of proj.rushes) {
 	const a = await (await fetch(r.analyse.startsWith('http') ? r.analyse : `${API}${r.analyse}`)).json();
 	console.log(`analyse ${r.nom_fichier} : ${a.phrases.length} phrase(s) ${a.phrases.map((p) => `[${p.debut}-${p.fin}] ${p.texte}`).join(' | ').slice(0, 300)}`);
 }
+const dureeTotale = courant.montage.clips.reduce((t, c) => t + (c.sortie - c.entree) / c.vitesse, 0);
+console.log(`durée du montage : ${dureeTotale.toFixed(1)} s pour 15 s visées — source : ${courant.source ?? '?'}`);
+if (dureeTotale < 9) throw new Error('montage trop court');
 console.log('plans retenus :', courant.montage.clips.map((c) => `${c.rush_id}:${c.entree}-${c.sortie} vol ${c.volume}`).join(' '));
 const st = Object.values(courant.montage.sous_titres.pistes)[0] ?? [];
 console.log('sous-titres :', st.map((l) => l.texte).join(' / ') || '(aucun)');

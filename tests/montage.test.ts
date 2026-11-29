@@ -133,8 +133,15 @@ describe('montage automatique', () => {
 		expect(s0.volume).toBe(0);
 		expect(s0.debut).toBeCloseTo(1);
 		expect(s0.sortie - s0.entree).toBeLessThanOrEqual(2);
-		expect(r.montage.clips[1].volume).toBeCloseTo(0.3);
+		// sans musique, le son réel reste à plein volume (garde-fou)
+		expect(r.montage.clips[1].volume).toBe(1);
 		expect(valider(r.montage).ok).toBe(true);
+		const avecMusique = construireMontage({
+			rushes, analyses, brief: Brief.parse({ musique: true }), musiques, titreProjet: 'x',
+			plan: { musique_id: 'm1', passages: [{ rush_id: 'r1', entree: 5.6, sortie: 9, son: 'muet' }, { rush_id: 'r2', entree: 3, sortie: 7, son: 'ambiance' }] }
+		});
+		expect(avecMusique.montage.clips[0].volume).toBe(1); // on parle : jamais coupé
+		expect(avecMusique.montage.clips[1].volume).toBeCloseTo(0.3);
 	});
 	it('sans rushes : montage vide valide', () => {
 		const r = construireMontage({ rushes: [], analyses: {}, brief: Brief.parse({}), musiques: [], titreProjet: 'x' });
