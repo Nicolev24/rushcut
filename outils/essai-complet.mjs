@@ -93,6 +93,13 @@ const g = (await appel(`/generations/${generation.id}`)).generation;
 if (g.statut !== 'fini') throw new Error(`génération : ${g.statut} ${g.message}`);
 const { courant } = await appel(`/projets/${projet.id}/montages`);
 console.log('montage v' + courant.numero, '—', courant.resume);
+const proj = await appel(`/projets/${projet.id}`);
+for (const r of proj.rushes) {
+	if (!r.analyse) continue;
+	const a = await (await fetch(r.analyse.startsWith('http') ? r.analyse : `${API}${r.analyse}`)).json();
+	console.log(`analyse ${r.nom_fichier} : ${a.phrases.length} phrase(s) ${a.phrases.map((p) => `[${p.debut}-${p.fin}] ${p.texte}`).join(' | ').slice(0, 300)}`);
+}
+console.log('plans retenus :', courant.montage.clips.map((c) => `${c.rush_id}:${c.entree}-${c.sortie} vol ${c.volume}`).join(' '));
 const st = Object.values(courant.montage.sous_titres.pistes)[0] ?? [];
 console.log('sous-titres :', st.map((l) => l.texte).join(' / ') || '(aucun)');
 if (process.env.VOIX && !st.length) throw new Error('la transcription n’a rien donné');
