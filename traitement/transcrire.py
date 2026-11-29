@@ -68,6 +68,36 @@ def transcrire_un(modele: WhisperModel, audio: np.ndarray, langue: str, vad: boo
     return phrases
 
 
+def activite_vocale(audio: np.ndarray, taux: int = 16000) -> list:
+    """Moments où le son est fort (voix au micro) d'après le volume, même si la transcription
+    n'a rien compris. Trames de 0,1 s ; seuil = bruit de fond + 12 dB (au moins -45 dBFS)."""
+    pas = taux // 10
+    n = len(audio) // pas
+    if n < 3:
+        return []
+    trames = audio[: n * pas].reshape(n, pas)
+    db = 20 * np.log10(np.sqrt((trames ** 2).mean(axis=1)) + 1e-9)
+    fond = float(np.percentile(db, 20))
+    seuil = max(-45.0, fond + 12.0)
+    actif = db > seuil
+    zones, debut = [], None
+    for i, a in enumerate(actif):
+        if a and debut is None:
+            debut = i
+        if not a and debut is not None:
+            zones.append([debut, i])
+            debut = None
+    if debut is not None:
+        zones.append([debut, n])
+    fusion = []
+    for a, b in zones:
+        if fusion and a - fusion[-1][1] <= 4:  # trous de moins de 0,4 s
+            fusion[-1][1] = b
+        else:
+            fusion.append([a, b])
+    return [[round(a / 10, 2), round(b / 10, 2)] for a, b in fusion if b - a >= 3]
+
+
 def main() -> None:
     sortie, fichiers = sys.argv[1], sys.argv[2:]
     modele = WhisperModel(os.environ.get("MODELE_WHISPER", "small"), device="cpu", compute_type="int8",
@@ -83,7 +113,7 @@ def main() -> None:
                 # Voix faible ou lointaine : le filtre de silence a pu tout retirer, on réessaie sans lui.
                 phrases = transcrire_un(modele, sons[i - 1], langues[i - 1], vad=False)
             langue = langues[i - 1] if phrases else None
-            resultats[os.path.basename(chemin)] = {"langue": langue, "phrases": phrases}
+            resultats[os.path.basename(chemin)] = {"langue": langue, "phrases": phrases, "activite": activite_vocale(sons[i - 1])}
         except Exception as e:  # un fichier illisible ne bloque pas les autres
             print(f"transcription impossible pour le fichier {i} : {e.__class__.__name__}")
             traceback.print_exc(limit=4)

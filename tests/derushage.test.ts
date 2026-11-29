@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AnalyseRush } from '../src/montage/analyse';
 import { construireMontage, type InfoRush } from '../src/montage/auto';
 import { Brief } from '../src/montage/brief';
-import { ajusterDuree, derusher, dureePassages, passagesDepuisChoix, texteDerushage } from '../src/montage/derushage';
+import { ajusterDuree, derusher, dureePassages, passagesDepuisChoix, planAutomatique, texteDerushage } from '../src/montage/derushage';
 import { gardeFous } from '../src/montage/gardefous';
 import { dureeMontage } from '../src/montage/plan';
 import { Montage } from '../src/montage/schema';
@@ -42,11 +42,13 @@ describe('dérushage', () => {
 		expect(r[1].entree).toBeCloseTo(img.entree + 0.5);
 	});
 	it('complète un montage trop court jusqu’à la durée visée', () => {
-		const un = passagesDepuisChoix([{ c: cands[0].id }], cands);
-		const r = ajusterDuree(un, cands, 40, true);
-		expect(dureePassages(r)).toBeGreaterThan(34);
-		expect(dureePassages(r)).toBeLessThan(46);
-		expect(r[0].candidat.id).toBe(cands[0].id); // l’accroche reste en premier
+		const premier = cands.find((c) => !c.alerte)!;
+		const un = passagesDepuisChoix([{ c: premier.id }], cands);
+		const r = ajusterDuree(un, cands, 30, true);
+		expect(dureePassages(r)).toBeGreaterThan(25);
+		expect(dureePassages(r)).toBeLessThan(35);
+		expect(r[0].candidat.id).toBe(premier.id); // l’accroche reste en premier
+		expect(r.every((p) => !p.candidat.alerte)).toBe(true);
 	});
 	it('raccourcit un montage trop long', () => {
 		const tous = passagesDepuisChoix(cands.map((c) => ({ c: c.id })), cands);
@@ -54,10 +56,11 @@ describe('dérushage', () => {
 		expect(dureePassages(r)).toBeLessThanOrEqual(24);
 	});
 	it('montage final à la bonne durée (bug du 29 novembre : 6 s au lieu de 60 s)', () => {
-		const un = passagesDepuisChoix([{ c: cands[0].id }], cands);
-		const r = ajusterDuree(un, cands, 60, true);
+		const un = passagesDepuisChoix([{ c: cands.find((c) => !c.alerte)!.id }], cands);
+		const dispo = cands.filter((c) => !c.alerte).reduce((t, c) => t + c.duree, 0);
+		const r = ajusterDuree(un, cands, Math.min(60, dispo), true);
 		const m = construireMontage({ rushes, analyses, brief: Brief.parse({ duree_cible: 60 }), musiques: [], titreProjet: 'x', plan: { passages: r.map((p) => ({ rush_id: p.rush_id, entree: p.entree, sortie: p.sortie })) } });
-		expect(dureeMontage(m.montage)).toBeGreaterThan(45);
+		expect(dureeMontage(m.montage)).toBeGreaterThan(Math.min(60, dispo) * 0.8);
 	});
 });
 
@@ -87,5 +90,44 @@ describe('garde-fous', () => {
 	it('effets avec retenue', () => {
 		expect(g.clips[1].effets).toHaveLength(1);
 		expect(g.clips[2].effets).toHaveLength(0);
+	});
+});
+
+describe('dérushage de monteur : prises, hors texte, voix', () => {
+	const ph = (debut: number, fin: number, texte: string) => ({ debut, fin, texte, mots: texte.split(' ').map((m, i, l) => mot(debut + ((fin - debut) * i) / l.length, debut + ((fin - debut) * (i + 0.9)) / l.length, m)) });
+	const rs: InfoRush[] = ['A', 'B', 'C'].map((x, i) => ({ id: `p${i}`, nom: `IMG_${i}.MOV`, duree: 12, date: `2026-11-29T10:0${i}:00Z`, orientation: 'paysage', son: true }));
+	const an = {
+		p0: AnalyseRush.parse({ rush_id: 'p0', duree: 12, phrases: [ph(3, 6, 'Nous présentons notre nouveau service de livraison'), ph(6.5, 7.5, 'attends on recommence')] }),
+		p1: AnalyseRush.parse({ rush_id: 'p1', duree: 12, phrases: [ph(4, 9, 'Nous présentons notre nouveau service de livraison rapide.')], activite: [[3.9, 10.2]] }),
+		p2: AnalyseRush.parse({ rush_id: 'p2', duree: 12, phrases: [], activite: [[2, 5]], plans: [] })
+	};
+	const c = derusher(rs, an, Brief.parse({}));
+	it('repère le « on recommence » et la prise interrompue', () => {
+		expect(c.find((x) => x.texte === 'attends on recommence')?.alerte).toBe('hors_texte');
+		const ratee = c.find((x) => x.rush_id === 'p0' && x.texte?.startsWith('Nous'))!;
+		expect(['prise_interrompue', 'autre_prise']).toContain(ratee.alerte);
+	});
+	it('une seule bonne prise : les autres sont écartées, même si l’IA les choisit', () => {
+		const bonne = c.find((x) => x.rush_id === 'p1' && x.type === 'parole')!;
+		expect(bonne.alerte).toBeUndefined();
+		const ratee = c.find((x) => x.rush_id === 'p0' && x.texte?.startsWith('Nous'))!;
+		const r = passagesDepuisChoix([{ c: ratee.id }, { c: bonne.id }], c);
+		expect(r.map((x) => x.candidat.id)).toEqual([bonne.id]);
+	});
+	it('les plans avant la première phrase sont de la mise en place', () => {
+		expect(c.filter((x) => x.rush_id === 'p1' && x.type === 'image' && x.sortie <= 4).every((x) => x.alerte === 'mise_en_place')).toBe(true);
+	});
+	it('la phrase est prolongée tant que le micro entend la voix', () => {
+		const bonne = c.find((x) => x.rush_id === 'p1' && x.type === 'parole')!;
+		expect(bonne.sortie).toBeGreaterThan(10);
+	});
+	it('voix entendue mais non transcrite : passage parlé, et aucun plan visuel ne la coupe', () => {
+		const v = c.find((x) => x.rush_id === 'p2' && x.voixSansTexte)!;
+		expect(v.type).toBe('parole');
+		expect(c.filter((x) => x.rush_id === 'p2' && x.type === 'image').every((x) => x.sortie <= 2 || x.entree >= 5)).toBe(true);
+	});
+	it('sans IA : seulement les bonnes prises', () => {
+		const p = planAutomatique(c, 60, true);
+		expect(p.every((x) => !x.candidat.alerte)).toBe(true);
 	});
 });

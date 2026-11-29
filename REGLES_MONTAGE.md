@@ -12,6 +12,13 @@ Le texte complet donné à Claude est dans `traitement/regles.ts` (`MANUEL_MONTE
    moments de son d'ambiance, raconter au lieu de lister.
 7. **Vidéo pro** : accroche par le client ou le bénéfice, un message, produit montré tôt, sous-titres, appel à l'action.
 
+## Dérushage automatique (`src/montage/derushage.ts`)
+Avant que l'IA choisisse, chaque vidéo est découpée en passages numérotés, et les problèmes sont signalés :
+- **Prises multiples** : la même phrase dite dans plusieurs vidéos → une seule « meilleure prise » (complète, sans problème, la plus récente) ; les autres sont écartées, même si l'IA les choisit.
+- **Hors texte** : « on recommence », « c'est bon ? », « attends »… jamais montés ; la phrase ratée juste avant non plus.
+- **Mise en place** : ce qui précède la première phrase d'une prise, ou ce que l'analyse des images repère (personne pas prête).
+- **Voix au micro** : détectée d'après le volume du son ; une phrase est prolongée tant que la voix continue, et aucun plan ne coupe quelqu'un qui parle, même si la transcription n'a rien compris.
+
 ## Garde-fous dans le code (`src/montage/affiner.ts`)
 - Chaque coupe est recalée hors des mots (petite respiration avant et après).
 - Un passage parlé coupé en pleine phrase est prolongé jusqu'à la pause la plus proche.

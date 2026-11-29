@@ -17,7 +17,9 @@ export const Moment = z.object({
 	/** Grosseur du plan : large, moyen, serre, detail, selfie (face caméra). */
 	cadre: z.string().default(''),
 	/** Mouvement : fixe, panoramique, marche, travelling, drone, tremble. */
-	mouvement: z.string().default('')
+	mouvement: z.string().default(''),
+	/** Mise en place : la personne n'est pas prête (regarde ailleurs, s'installe, attend le signal). */
+	mise_en_place: z.boolean().default(false)
 });
 export type Moment = z.infer<typeof Moment>;
 
@@ -31,6 +33,8 @@ export const AnalyseRush = z.object({
 	langue: z.string().nullable().default(null),
 	phrases: z.array(Phrase).default([]),
 	silences: z.array(z.tuple([z.number(), z.number()])).default([]),
+	/** Moments où le son est fort (voix au micro), d'après le volume. */
+	activite: z.array(z.tuple([z.number(), z.number()])).default([]),
 	hesitations: z.array(z.tuple([z.number(), z.number()])).default([]),
 	plans: z.array(z.number()).default([]),
 	mesures: z.array(Mesure).default([]),

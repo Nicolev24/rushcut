@@ -9,6 +9,8 @@ import type { InfoRush } from './auto';
 import { longueurPlan, type Brief } from './brief';
 import { fusionner } from './plan';
 
+export type Alerte = 'hors_texte' | 'autre_prise' | 'mise_en_place' | 'fin_de_prise' | 'prise_interrompue';
+
 export interface PassageCandidat {
 	id: string; // C1, C2…
 	rush_id: string;
@@ -20,6 +22,41 @@ export interface PassageCandidat {
 	texte?: string;
 	description?: string;
 	score: number; // 0 à 1
+	/** Problème repéré au dérushage : ce passage ne doit (presque) jamais être monté. */
+	alerte?: Alerte;
+	/** Groupe de prises (même phrase dite plusieurs fois) et meilleure prise du groupe. */
+	groupe?: string;
+	meilleure?: string;
+	/** Voix entendue au micro mais pas comprise par la transcription. */
+	voixSansTexte?: boolean;
+}
+
+/** Phrases « hors texte » : on se prépare, on recommence, on rate. */
+export const HORS_TEXTE =
+	/\b(on (la |le )?(re)?commence|je (re)?commence|on (la |le )?refait|on refait|je (la |le )?refais|c'?est bon\s*\?|c'?est parti|ça tourne|ca tourne|tu filmes|ça filme|ca filme|ça enregistre|action|coupez?|attends?|attendez|vas[- ]y|allez on y va|on y va\s*\?|moteur|stop|merde|putain|mince|zut|pardon|désolé|desole|oups|je me suis trompée?|trompée?|non non|euh non|une seconde|deux secondes|je reprends|reprends)\b/i;
+
+const MOTS_VIDES = new Set(['les', 'des', 'une', 'pour', 'que', 'qui', 'dans', 'est', 'avec', 'sur', 'pas', 'vous', 'nous', 'mais', 'aux', 'par', 'the', 'and', 'you', 'this', 'that', 'ces', 'son', 'ses', 'sont', 'ont', 'cette', 'tout', 'plus', 'très']);
+
+export function motsCles(texte: string): Set<string> {
+	return new Set(
+		texte
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.toLowerCase()
+			.replace(/[^a-z0-9 ]+/g, ' ')
+			.split(/\s+/)
+			.filter((m) => m.length >= 3 && !MOTS_VIDES.has(m))
+	);
+}
+
+/** Même phrase (au moins 60 % des mots du plus court en commun) ? */
+export function memePhrase(a: string, b: string): boolean {
+	const x = motsCles(a);
+	const y = motsCles(b);
+	if (x.size < 3 || y.size < 3) return false;
+	let commun = 0;
+	for (const m of x) if (y.has(m)) commun++;
+	return commun / Math.min(x.size, y.size) >= 0.6;
 }
 
 const arrondi = (x: number) => Math.round(x * 100) / 100;
@@ -50,24 +87,54 @@ export function derusher(rushes: InfoRush[], analyses: Record<string, AnalyseRus
 		if (duree < 0.5) return;
 		const local: Omit<PassageCandidat, 'id'>[] = [];
 		const nom = `R${i + 1}`;
+		const voix = fusionner((a?.activite ?? []).map(([x, y]) => [x, y] as [number, number]), 0.3);
+		const phrases = a?.phrases ?? [];
 
-		// 1) Une phrase = un passage (propre : sans « euh », jamais coupé dans un mot)
+		// 1) Une phrase = un passage (propre : sans « euh », jamais coupé dans un mot), prolongé tant
+		//    que le micro entend encore la voix (la transcription s'arrête parfois trop tôt).
 		const parole: [number, number][] = [];
-		for (const ph of a?.phrases ?? []) {
+		phrases.forEach((ph, k) => {
 			const af = affinerPassage(ph.debut - 0.05, ph.fin + 0.1, a, duree);
-			if (!af || af.sortie - af.entree < 0.6) continue;
-			parole.push([af.entree, af.sortie]);
-			const q = qualiteA(a, (af.entree + af.sortie) / 2);
-			local.push({ rush_id: r.id, rush: nom, entree: arrondi(af.entree), sortie: arrondi(af.sortie), duree: arrondi(af.sortie - af.entree), type: 'parole', texte: ph.texte.trim(), description: decrire(a, af.entree, af.sortie), score: arrondi(0.5 + q * 0.5) });
+			if (!af || af.sortie - af.entree < 0.5) return;
+			const precedente = k > 0 ? phrases[k - 1].fin : 0;
+			const suivante = k < phrases.length - 1 ? phrases[k + 1].debut : duree;
+			let { entree, sortie: fin } = af;
+			for (const [x, y] of voix) {
+				if (x < entree && y > entree && entree - x < 1) entree = Math.max(precedente + 0.05, x - 0.1);
+				if (x < fin && y > fin) fin = Math.min(suivante - 0.05, y + 0.15, fin + 3);
+			}
+			entree = Math.max(0, entree);
+			fin = Math.min(duree, fin);
+			parole.push([entree, fin]);
+			const texte = ph.texte.trim();
+			const horsTexte = HORS_TEXTE.test(texte) && (motsCles(texte).size <= 6 || /recommence|refait|refais|reprends/i.test(texte));
+			const q = qualiteA(a, (entree + fin) / 2);
+			local.push({ rush_id: r.id, rush: nom, entree: arrondi(entree), sortie: arrondi(fin), duree: arrondi(fin - entree), type: 'parole', texte, description: decrire(a, entree, fin), score: arrondi(0.5 + q * 0.5), alerte: horsTexte ? 'hors_texte' : undefined });
+		});
+		// Prise interrompue : une phrase suivie d'un « on recommence », ou coupée par la fin de la vidéo.
+		const parles = local.filter((c) => c.type === 'parole');
+		parles.forEach((c, k) => {
+			if (c.alerte) return;
+			const suite = parles[k + 1];
+			const inachevee = !/[.!?…]$/.test(c.texte ?? '') && c.sortie >= duree - 0.3;
+			if ((suite && suite.alerte === 'hors_texte' && suite.entree - c.sortie < 2) || inachevee) c.alerte = 'prise_interrompue';
+		});
+
+		// 2) Voix entendue mais pas transcrite : passage parlé « voix non comprise »
+		for (const [x, y] of voix) {
+			if (y - x < 0.8 || parole.some(([d, f]) => d < y && f > x)) continue;
+			parole.push([x, y]);
+			local.push({ rush_id: r.id, rush: nom, entree: arrondi(Math.max(0, x - 0.1)), sortie: arrondi(Math.min(duree, y + 0.15)), duree: arrondi(Math.min(duree, y + 0.15) - Math.max(0, x - 0.1)), type: 'parole', texte: '(voix non comprise par la transcription)', description: decrire(a, x, y), score: 0.45, voixSansTexte: true });
 		}
 
-		// 2) Plans visuels hors parole, découpés sur les changements de plan
-		const occupe = fusionner(parole, 0.4);
+		// 3) Plans visuels SANS voix (sinon on couperait quelqu'un qui parle), sur les changements de plan
+		const occupe = fusionner([...parole, ...voix], 0.4);
 		const marge = Math.min(0.4, duree * 0.08);
 		const bornes = [marge, ...(a?.plans ?? []).filter((t) => t > marge + 0.5 && t < duree - 0.5), duree - Math.min(0.25, duree * 0.05)];
 		const longueur = Math.max(L.cible, 3);
+		const premiereVraie = parles.find((c) => !c.alerte);
+		const derniereVraie = [...parles].reverse().find((c) => !c.alerte);
 		for (let k = 0; k < bornes.length - 1; k++) {
-			// zones libres de parole dans ce plan
 			let zones: [number, number][] = [[bornes[k], bornes[k + 1]]];
 			for (const [x, y] of occupe) zones = zones.flatMap(([d, f]) => (y <= d || x >= f ? [[d, f]] : [[d, Math.max(d, x - 0.1)], [Math.min(f, y + 0.1), f]] as [number, number][]));
 			for (const [d, f] of zones) {
@@ -75,7 +142,11 @@ export function derusher(rushes: InfoRush[], analyses: Record<string, AnalyseRus
 				while (f - t >= Math.min(L.min, 1)) {
 					const fin = f - t < longueur * 1.6 ? f : t + longueur;
 					const q = (qualiteA(a, t + (fin - t) * 0.3) + qualiteA(a, t + (fin - t) * 0.7)) / 2;
-					if (q >= 0.25) local.push({ rush_id: r.id, rush: nom, entree: arrondi(t), sortie: arrondi(fin), duree: arrondi(fin - t), type: 'image', description: decrire(a, t, fin), score: arrondi(q) });
+					// Dans une prise parlée, ce qui précède la première phrase est la mise en place.
+					const vuEnPlace = (a?.moments ?? []).some((m) => m.mise_en_place && m.t >= t - 0.5 && m.t <= fin + 0.5);
+					const alerte: Alerte | undefined =
+						vuEnPlace || (premiereVraie && fin <= premiereVraie.entree + 0.1) ? 'mise_en_place' : derniereVraie && t >= derniereVraie.sortie - 0.1 ? 'fin_de_prise' : undefined;
+					if (q >= 0.25) local.push({ rush_id: r.id, rush: nom, entree: arrondi(t), sortie: arrondi(fin), duree: arrondi(fin - t), type: 'image', description: decrire(a, t, fin), score: arrondi(q), alerte });
 					t = fin;
 				}
 			}
@@ -83,8 +154,52 @@ export function derusher(rushes: InfoRush[], analyses: Record<string, AnalyseRus
 		local.sort((x, y) => x.entree - y.entree);
 		for (const c of local) sortie.push({ id: `C${++n}`, ...c });
 	});
-	return sortie;
+	return regrouperPrises(sortie);
 }
+
+/**
+ * Prises multiples : la même phrase dite dans plusieurs vidéos. On garde la meilleure
+ * (complète, sans problème, la plus récente en cas d'égalité) ; les autres sont « autre prise ».
+ * Une vidéo dont toutes les phrases sont d'autres prises est une prise abandonnée : ses plans aussi.
+ */
+export function regrouperPrises(cands: PassageCandidat[]): PassageCandidat[] {
+	const parole = cands.filter((c) => c.type === 'parole' && !c.voixSansTexte && c.texte);
+	const parent = new Map<string, string>(parole.map((c) => [c.id, c.id]));
+	const racine = (x: string): string => (parent.get(x) === x ? x : racine(parent.get(x)!));
+	for (let i = 0; i < parole.length; i++)
+		for (let j = i + 1; j < parole.length; j++) if (memePhrase(parole[i].texte!, parole[j].texte!)) parent.set(racine(parole[j].id), racine(parole[i].id));
+	const groupes = new Map<string, PassageCandidat[]>();
+	for (const c of parole) groupes.set(racine(c.id), [...(groupes.get(racine(c.id)) ?? []), c]);
+	let g = 0;
+	const ordre = new Map(cands.map((c, i) => [c.id, i]));
+	for (const membres of groupes.values()) {
+		if (membres.length < 2) continue;
+		const nom = `P${++g}`;
+		const note = (c: PassageCandidat) => (c.alerte ? -5 : 0) + (/[.!?…]$/.test(c.texte ?? '') ? 1 : 0) + motsCles(c.texte ?? '').size / 20 + c.score + (ordre.get(c.id) ?? 0) / 10000;
+		const meilleure = [...membres].sort((a, b) => note(b) - note(a))[0];
+		for (const c of membres) {
+			c.groupe = nom;
+			c.meilleure = meilleure.id;
+			if (c !== meilleure && !c.alerte) c.alerte = 'autre_prise';
+		}
+	}
+	// Prises abandonnées : toutes les phrases d'une vidéo écartées → ses plans visuels aussi.
+	const parRush = new Map<string, PassageCandidat[]>();
+	for (const c of cands) parRush.set(c.rush_id, [...(parRush.get(c.rush_id) ?? []), c]);
+	for (const l of parRush.values()) {
+		const ph = l.filter((c) => c.type === 'parole' && !c.voixSansTexte);
+		if (ph.length && ph.every((c) => c.alerte)) for (const c of l) if (c.type === 'image' && !c.alerte) c.alerte = 'autre_prise';
+	}
+	return cands;
+}
+
+export const TEXTES_ALERTES: Record<Alerte, string> = {
+	hors_texte: 'HORS TEXTE (on se prépare / on recommence) : ne pas monter',
+	autre_prise: 'AUTRE PRISE de la même scène : ne pas monter',
+	mise_en_place: 'MISE EN PLACE avant de parler : ne pas monter',
+	fin_de_prise: 'FIN DE PRISE après la dernière phrase : à éviter',
+	prise_interrompue: 'PRISE INTERROMPUE (phrase ratée) : ne pas monter'
+};
 
 /** Texte du dérushage donné à l'IA : par rush, chaque passage avec sa durée et son contenu. */
 export function texteDerushage(candidats: PassageCandidat[], rushes: InfoRush[], analyses: Record<string, AnalyseRush>, maxCar = 90000): string {
@@ -97,11 +212,13 @@ export function texteDerushage(candidats: PassageCandidat[], rushes: InfoRush[],
 		const a = analyses[r.id];
 		const l = parRush.get(nom) ?? [];
 		const entete = `### ${nom} — « ${r.nom} » — ${r.duree.toFixed(1)} s${r.date ? ` — filmé le ${r.date.slice(0, 16).replace('T', ' ')}` : ''}${r.son ? '' : ' — sans son'}${a?.resume ? `\n${a.resume}` : ''}`;
-		const lignes = l.map((c) =>
-			c.type === 'parole'
-				? `${c.id} [parole, ${c.duree.toFixed(1)} s] « ${c.texte} »${c.description ? ` — image : ${c.description}` : ''}`
-				: `${c.id} [image, ${c.duree.toFixed(1)} s] ${c.description || 'plan sans description'} — qualité ${Math.round(c.score * 10)}/10`
-		);
+		const lignes = l.map((c) => {
+			const base =
+				c.type === 'parole'
+					? `${c.id} [parole, ${c.duree.toFixed(1)} s] « ${c.texte} »${c.description ? ` — image : ${c.description}` : ''}`
+					: `${c.id} [image, ${c.duree.toFixed(1)} s] ${c.description || 'plan sans description'} — qualité ${Math.round(c.score * 10)}/10`;
+			return `${base}${c.groupe ? ` — prise ${c.groupe}${c.meilleure === c.id ? ' ★ MEILLEURE PRISE' : ''}` : ''}${c.alerte ? ` — ⚠ ${TEXTES_ALERTES[c.alerte]}${c.alerte === 'autre_prise' && c.meilleure ? ` (garde plutôt ${c.meilleure})` : ''}` : ''}`;
+		});
 		blocs.push([entete, ...(lignes.length ? lignes : ['(aucun passage exploitable)'])].join('\n'));
 	});
 	return blocs.join('\n\n').slice(0, maxCar);
@@ -145,8 +262,9 @@ export function passagesDepuisChoix(choix: ChoixIA[], candidats: PassageCandidat
 	const vus = new Set<string>();
 	const out: PassageChoisi[] = [];
 	for (const ch of choix) {
-		const c = chercher(ch.c, candidats);
-		if (!c || vus.has(c.id)) continue;
+		let c = chercher(ch.c, candidats);
+		if (c?.alerte === 'autre_prise' && c.meilleure) c = chercher(c.meilleure, candidats);
+		if (!c || vus.has(c.id) || (c.alerte && c.alerte !== 'fin_de_prise')) continue;
 		vus.add(c.id);
 		let entree = c.entree;
 		let sortie = c.sortie;
@@ -177,7 +295,7 @@ export function ajusterDuree(passages: PassageChoisi[], candidats: PassageCandid
 	const utilises = new Set(liste.map((p) => p.candidat.id));
 	if (dureePassages(liste) < cible * 0.85) {
 		const reste = candidats
-			.filter((c) => !utilises.has(c.id))
+			.filter((c) => !utilises.has(c.id) && !c.alerte && !(c.groupe && liste.some((x) => x.candidat.groupe === c.groupe)))
 			.sort((a, b) => b.score + (garderParole && b.type === 'parole' ? 0.3 : 0) - (a.score + (garderParole && a.type === 'parole' ? 0.3 : 0)));
 		for (const c of reste) {
 			if (dureePassages(liste) >= cible * 0.95) break;
@@ -195,4 +313,19 @@ export function ajusterDuree(passages: PassageChoisi[], candidats: PassageCandid
 		liste = liste.filter((x) => x !== pire);
 	}
 	return liste;
+}
+
+/** Sans IA : montage chronologique avec les bonnes prises seulement, jusqu'à la durée visée. */
+export function planAutomatique(candidats: PassageCandidat[], cible: number, garderParole: boolean): PassageChoisi[] {
+	const bons = candidats.filter((c) => !c.alerte);
+	const choisis = new Set<string>();
+	let total = 0;
+	const priorite = [...bons].sort((a, b) => (garderParole ? (b.type === 'parole' ? 1 : 0) - (a.type === 'parole' ? 1 : 0) : 0) || b.score - a.score);
+	for (const c of priorite) {
+		if (total >= cible) break;
+		if (total + c.duree > cible * 1.15 && total > cible * 0.6) continue;
+		choisis.add(c.id);
+		total += c.duree;
+	}
+	return bons.filter((c) => choisis.has(c.id)).map((c) => ({ rush_id: c.rush_id, entree: c.entree, sortie: c.sortie, candidat: c, choix: { c: c.id, son: c.type === 'parole' ? 'normal' : 'ambiance' }, broll: [] }));
 }

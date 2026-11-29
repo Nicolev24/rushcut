@@ -50,6 +50,9 @@ Les vidéos ont déjà été dérushées : chaque passage utilisable porte un nu
 - La DURÉE est une contrainte forte : additionne les durées des passages choisis, elle doit tomber dans la fourchette demandée. Vérifie ton total avant de répondre.
 - Si la durée visée est plus longue que le contenu intéressant, utilise plus de passages plutôt que de rendre un montage trop court.
 - Les passages [parole] qui se suivent dans la même vidéo forment un seul plan continu : garde-les ensemble et dans l'ordre si la phrase suivante complète la précédente.
+- Le dérushage signale les problèmes avec ⚠ : HORS TEXTE (« on recommence », « c'est bon ? »), AUTRE PRISE (la même phrase a été refaite : garde la prise ★ MEILLEURE PRISE), MISE EN PLACE (avant de parler), PRISE INTERROMPUE. Ces passages ne vont JAMAIS dans le montage.
+- Quand une scène a été tournée plusieurs fois, une seule prise entre dans le montage : jamais deux fois la même phrase ou la même action.
+- « (voix non comprise par la transcription) » : quelqu'un parle mais la transcription n'a pas compris ; c'est souvent une vraie phrase, garde-la si elle est à sa place.
 
 # Son et textes
 - On n'entend jamais une phrase coupée : un passage [parole] garde toujours son son (« son » = normal).
@@ -62,3 +65,6 @@ Les vidéos ont déjà été dérushées : chaque passage utilisable porte un nu
 - « role » de chaque passage, une « raison » courte et vraie.
 - « broll » : plans [image] posés par-dessus un passage [parole] (debut_relatif = secondes après le début du passage), la voix continue.
 - « son » : « normal », « ambiance » ou « muet » (voir plus haut).`
+
+/** Message système court : le manuel va dans la demande (un long message système déclenchait le filtre de sécurité). */
+export const SYSTEME_COURT = 'Tu es le monteur vidéo professionnel de Nicolas. Tu réponds uniquement en JSON, en français.';
