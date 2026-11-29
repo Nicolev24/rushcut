@@ -1,0 +1,16 @@
+# Diagnostic des derniers montages : uniquement des chiffres (durées, volumes, positions).
+# Aucun texte, aucune parole, aucune image n'est affiché (le journal est public).
+name: Diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Chiffres des derniers montages
+        run: |
+          J=$(curl -s -H "authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=rushcut" | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])')
+          curl -s -H "authorization: Bearer $J" https://rushcut.nicoleveugle.workers.dev/api/traitement/diagnostic | python3 -m json.tool --compact

@@ -536,6 +536,56 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 		return json({ ok: true });
 	}
 
+	// ---- Diagnostic (chiffres seulement, aucun texte ni image) pour améliorer le monteur
+	if (chemin === '/diagnostic' && m === 'GET') {
+		const gens = await tous<{ id: string; projet_id: string; type: string; statut: string; demande: string; montage_id: string | null; cree_le: string }>(
+			env,
+			'select id, projet_id, type, statut, demande, montage_id, cree_le from generations order by cree_le desc limit 6'
+		);
+		const sortie = [];
+		for (const g of gens) {
+			const brief = parse<{ brief?: Record<string, unknown> }>(g.demande, {}).brief ?? {};
+			const mo = g.montage_id ? await un<{ json: string; source: string }>(env, 'select json, source from montages where id = ?', g.montage_id) : null;
+			const montage = mo ? parse<Record<string, any>>(mo.json, {}) : null;
+			const rushes = await tous<{ id: string; metadonnees: string | null; cle_analyse: string | null }>(env, "select id, metadonnees, cle_analyse from rushes where projet_id = ? and statut = 'pret'", g.projet_id);
+			const ids = rushes.map((r) => r.id);
+			const infosRushes = [];
+			for (const r of rushes) {
+				let analyse: Record<string, any> | null = null;
+				if (r.cle_analyse) {
+					const o = await env.FICHIERS.get(r.cle_analyse);
+					analyse = o ? parse(await o.text(), null) : null;
+				}
+				infosRushes.push({
+					n: ids.indexOf(r.id),
+					duree: parse<{ duree?: number }>(r.metadonnees, {}).duree,
+					son: parse<{ son?: boolean }>(r.metadonnees, {}).son,
+					phrases: analyse ? (analyse.phrases ?? []).map((p: any) => [p.debut, p.fin, (p.mots ?? []).length]) : null,
+					langue: analyse?.langue ?? null,
+					vision: analyse?.vision ?? null,
+					moments: analyse ? (analyse.moments ?? []).length : null
+				});
+			}
+			sortie.push({
+				type: g.type,
+				statut: g.statut,
+				cree_le: g.cree_le,
+				brief: { duree_cible: brief.duree_cible, format: brief.format, rythme: brief.rythme, sous_titres: brief.sous_titres, musique: brief.musique, garder_parole: brief.garder_parole, plateforme: brief.plateforme, longueur_texte: String(brief.texte ?? '').length },
+				source: mo?.source ?? null,
+				rushes: infosRushes,
+				montage: montage && {
+					clips: (montage.clips ?? []).map((c: any) => ({ r: ids.indexOf(c.rush_id), e: c.entree, s: c.sortie, v: c.volume, vit: c.vitesse, tr: c.transition?.type ?? null, eff: (c.effets ?? []).map((x: any) => x.type) })),
+					superpositions: (montage.superpositions ?? []).map((x: any) => ({ r: ids.indexOf(x.rush_id), d: x.debut, e: x.entree, s: x.sortie })),
+					textes: (montage.textes ?? []).map((t: any) => ({ d: t.debut, du: t.duree, style: t.style, pos: t.position, anim: t.animation, longueur: String(t.texte ?? '').length })),
+					sous_titres: { actif: montage.sous_titres?.actif, position: montage.sous_titres?.style?.position, modele: montage.sous_titres?.style?.modele, lignes: Object.values(montage.sous_titres?.pistes ?? {})[0] ? (Object.values(montage.sous_titres.pistes)[0] as any[]).length : 0 },
+					musiques: (montage.musiques ?? []).map((x: any) => ({ v: x.volume, du: x.duree, duck: x.ducking })),
+					parole: (montage.parole ?? []).length
+				}
+			});
+		}
+		return json({ generations: sortie });
+	}
+
 	// ---- Exports
 	if ((p = /^\/exports\/([a-z0-9]+)$/.exec(chemin)) && m === 'GET') {
 		const e = await un<LigneExport>(env, 'select * from exports where id = ?', p[1]);
