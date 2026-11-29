@@ -19,24 +19,23 @@ const d = demandePlan(infos.projet.nom, infos.musiques, rushes, analyses, brief)
 const alertes = d.candidats.filter((c) => c.alerte).length;
 const groupes = new Set(d.candidats.filter((c) => c.groupe).map((c) => c.groupe)).size;
 console.log(`dérushage : ${d.candidats.length} passages, ${alertes} écartés (ratés, mise en place, autres prises), ${groupes} groupes de prises ; visée ${Math.round(d.cible)} s`);
-const mentionIA = /\b(IA|I\.A\.|AI|intelligence artificielle|artificiel|robot|chatgpt|automatique)\b/i.test(brief.texte);
-console.log(`le brief parle d'IA / d'automatique : ${mentionIA ? 'oui' : 'non'}`);
-const sansBrief = demandePlan(infos.projet.nom, infos.musiques, rushes, analyses, Brief.parse({ ...brief, texte: '' }))!;
-const assaini = demandePlan(infos.projet.nom, infos.musiques, rushes, analyses, Brief.parse({ ...brief, texte: assainirBrief(brief.texte) }))!;
-const variantes: [string, string][] = [
-	['complète', d.prompt],
-	['sans le texte du brief', sansBrief.prompt],
-	['brief assaini', assaini.prompt]
+const petit = { type: 'object', properties: { ok: { type: 'string' } }, required: ['ok'] };
+const sansAlertes = d.prompt.replace(/ — ⚠ [^\n]*/g, '').replace(/ — prise P\d+( ★ MEILLEURE PRISE)?/g, '');
+const fin = '\n\nPour ce test, réponds seulement ok = "oui".';
+const cas: [string, string, object][] = [
+	['manuel + dérushage annoté + grand schéma', `## Ton manuel de travail\n${MANUEL_MONTEUR}\n\n${d.prompt}`, SCHEMA_PLAN],
+	['manuel + dérushage annoté + petit schéma', `## Ton manuel de travail\n${MANUEL_MONTEUR}\n\n${d.prompt}${fin}`, petit],
+	['manuel + dérushage sans annotations + grand schéma', `## Ton manuel de travail\n${MANUEL_MONTEUR}\n\n${sansAlertes}`, SCHEMA_PLAN],
+	['manuel + dérushage sans annotations + petit schéma', `## Ton manuel de travail\n${MANUEL_MONTEUR}\n\n${sansAlertes}${fin}`, petit],
+	['sans manuel + dérushage annoté + grand schéma', d.prompt, SCHEMA_PLAN],
+	['sans manuel + dérushage sans annotations + grand schéma', sansAlertes, SCHEMA_PLAN]
 ];
-for (const [nom, prompt] of variantes) {
-	for (const k of [1, 2]) {
-		try {
-			const r = await claudeJson<{ passages: ChoixIA[] }>({ systeme: SYSTEME_COURT, prompt: `## Ton manuel de travail\n${MANUEL_MONTEUR}\n\n${prompt}`, schema: SCHEMA_PLAN, modele: 'sonnet', delaiMs: 12 * 60 * 1000 });
-			const choisis = passagesDepuisChoix(r.passages ?? [], d.candidats);
-			console.log(`${nom} #${k} : ACCEPTÉE — ${choisis.length} passages, ${Math.round(dureePassages(choisis))} s`);
-		} catch (e) {
-			console.log(`${nom} #${k} : REFUSÉE (${(e as Error).message.includes('safeguards') ? 'filtre de sécurité' : (e as Error).message.slice(0, 60)})`);
-		}
+for (const [nom, prompt, schema] of cas) {
+	try {
+		await claudeJson({ systeme: SYSTEME_COURT, prompt, schema, modele: 'sonnet', delaiMs: 12 * 60 * 1000 });
+		console.log(`${nom} : ACCEPTÉE`);
+	} catch (e) {
+		console.log(`${nom} : REFUSÉE (${(e as Error).message.includes('safeguards') ? 'filtre' : (e as Error).message.slice(0, 50)})`);
 	}
 }
 console.log('fin du test');
