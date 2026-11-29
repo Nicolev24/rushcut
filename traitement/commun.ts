@@ -73,7 +73,7 @@ export async function lireJson<T>(url: string): Promise<T> {
 }
 
 /** Lance une commande ; renvoie sa sortie (stdout) ; erreurs résumées. */
-export function lancer(cmd: string, args: string[], options: { entree?: string; env?: NodeJS.ProcessEnv; surLigne?: (l: string) => void; stderrVersSortie?: boolean; delaiMs?: number } = {}): Promise<string> {
+export function lancer(cmd: string, args: string[], options: { entree?: string; env?: NodeJS.ProcessEnv; surLigne?: (l: string) => void; stderrVersSortie?: boolean; delaiMs?: number; garderSortieSiEchec?: boolean } = {}): Promise<string> {
 	return new Promise((resolve, reject) => {
 		const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], env: options.env ?? process.env });
 		let sortie = '';
@@ -99,7 +99,7 @@ export function lancer(cmd: string, args: string[], options: { entree?: string; 
 		p.on('close', (code) => {
 			if (minuteur) clearTimeout(minuteur);
 			if (code === 0) resolve(sortie);
-			else reject(new Error(`${cmd} a échoué (${code}) : ${erreurs.slice(-800)}`));
+			else reject(Object.assign(new Error(`${cmd} a échoué (${code}) : ${erreurs.slice(-800)}`), options.garderSortieSiEchec ? { sortie } : {}));
 		});
 		if (options.entree !== undefined) p.stdin.end(options.entree);
 		else p.stdin.end();
@@ -154,9 +154,21 @@ export async function claudeJson<T>(o: { systeme: string; prompt: string; schema
 		args.push('--tools', 'Read', '--add-dir', o.images.dossier, '--permission-mode', 'dontAsk', '--allowedTools', 'Read');
 		prompt += `\n\nImages à lire avec l'outil Read (dans cet ordre) :\n${o.images.fichiers.map((f, i) => `${i + 1}. ${f}`).join('\n')}`;
 	} else args.push('--tools', '');
-	const sortie = await lancer('claude', args, { entree: prompt, env: envAbonnement(), delaiMs: o.delaiMs ?? 8 * 60 * 1000 }).catch((e: Error) => {
-		throw new ClaudeIndisponible(e.message.slice(0, 300));
-	});
+	let sortie: string;
+	try {
+		sortie = await lancer('claude', args, { entree: prompt, env: envAbonnement(), delaiMs: o.delaiMs ?? 8 * 60 * 1000, garderSortieSiEchec: true });
+	} catch (e) {
+		// Claude Code écrit souvent la raison de l'échec dans sa réponse JSON (sortie standard).
+		const brut = (e as Error & { sortie?: string }).sortie ?? '';
+		let raison = (e as Error).message;
+		try {
+			const d = JSON.parse(brut) as { result?: string; subtype?: string };
+			raison = `${d.subtype ?? ''} ${String(d.result ?? '')}`.trim() || raison;
+		} catch {
+			if (brut) raison = brut.slice(0, 300);
+		}
+		throw new ClaudeIndisponible(raison.slice(0, 300));
+	}
 	let d: { is_error?: boolean; result?: string; structured_output?: unknown };
 	try {
 		d = JSON.parse(sortie);

@@ -270,8 +270,8 @@ const SCHEMA_PLAN = {
 				type: 'object',
 				properties: {
 					c: { type: 'string', description: 'Numéro du passage du dérushage (ex. C12)' },
-					entree: { type: ['number', 'null'], description: 'Seulement pour raccourcir un passage [image] : nouveau début (s), sinon null' },
-					sortie: { type: ['number', 'null'], description: 'Seulement pour raccourcir un passage [image] : nouvelle fin (s), sinon null' },
+					entree: { type: 'number', description: 'Seulement pour raccourcir un passage [image] : nouveau début (s) ; sinon -1' },
+					sortie: { type: 'number', description: 'Seulement pour raccourcir un passage [image] : nouvelle fin (s) ; sinon -1' },
 					role: { type: 'string', enum: ['accroche', 'titre', 'etablissement', 'parole', 'action', 'detail', 'emotion', 'respiration', 'fin', 'appel_action'] },
 					son: { type: 'string', enum: ['normal', 'ambiance', 'muet'] },
 					transition: { type: 'string', enum: [...TRANSITIONS] },

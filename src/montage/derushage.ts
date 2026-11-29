@@ -152,8 +152,8 @@ export function passagesDepuisChoix(choix: ChoixIA[], candidats: PassageCandidat
 		let sortie = c.sortie;
 		// Un plan visuel peut être raccourci par l'IA (au moins 1 s) ; une phrase reste entière.
 		if (c.type === 'image') {
-			if (typeof ch.entree === 'number' && ch.entree > c.entree && ch.entree < c.sortie - 1) entree = arrondi(ch.entree);
-			if (typeof ch.sortie === 'number' && ch.sortie < c.sortie && ch.sortie > entree + 1) sortie = arrondi(ch.sortie);
+			if (typeof ch.entree === 'number' && ch.entree >= 0 && ch.entree > c.entree && ch.entree < c.sortie - 1) entree = arrondi(ch.entree);
+			if (typeof ch.sortie === 'number' && ch.sortie >= 0 && ch.sortie < c.sortie && ch.sortie > entree + 1) sortie = arrondi(ch.sortie);
 		}
 		const broll = (ch.broll ?? [])
 			.map((b) => ({ b, cand: chercher(b.c, candidats) }))
