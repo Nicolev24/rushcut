@@ -212,7 +212,8 @@ function lignesSousTitres(
 	for (const p of places) {
 		const a = analyses[p.clip.rush_id];
 		if (!a) continue;
-		const vers = (t: number) => p.debut + (t - p.clip.entree) / p.clip.vitesse;
+		// Toujours à l'intérieur du plan (un mot peut commencer un peu avant l'entrée du plan).
+		const vers = (t: number) => Math.max(p.debut, Math.min(p.debut + p.duree, p.debut + (t - p.clip.entree) / p.clip.vitesse));
 		const mots = a.phrases
 			.flatMap((ph) => (ph.mots.length ? ph.mots : [{ debut: ph.debut, fin: ph.fin, texte: ph.texte }]))
 			.filter((m) => m.debut >= p.clip.entree - 0.05 && m.fin <= p.clip.sortie + 0.05 && !HESITATIONS.test(m.texte.trim()));
@@ -361,7 +362,7 @@ export function construireMontage(e: Entrees): Resultat {
 		for (const ph of a.phrases) {
 			const debut = Math.max(ph.debut, p.clip.entree);
 			const fin = Math.min(ph.fin, p.clip.sortie);
-			if (fin - debut > 0.2) parole.push([p.debut + (debut - p.clip.entree), p.debut + (fin - p.clip.entree)]);
+			if (fin - debut > 0.2) parole.push([p.debut + (debut - p.clip.entree) / p.clip.vitesse, p.debut + (fin - p.clip.entree) / p.clip.vitesse]);
 		}
 	}
 	const langue = Object.values(e.analyses).find((a) => a.langue)?.langue ?? 'fr';
@@ -372,18 +373,24 @@ export function construireMontage(e: Entrees): Resultat {
 		? [{ id: nid('m'), musique_id: musiqueChoisie.id, debut: 0, entree: 0, duree: Math.min(dureeTotale, musiqueChoisie.duree || dureeTotale), volume: parole.length ? 0.55 : 0.8, fondu_entree: 0.8, fondu_sortie: Math.min(3, dureeTotale / 4), ducking: true, niveau_ducking: 0.22 }]
 		: [];
 
+	// Garde-fous : jamais de texte trop long ni de ligne vide ou à l'envers (le montage serait refusé).
+	for (const t of textes) t.texte = t.texte.slice(0, 300) || ' ';
+	const lignesPropres = lignes
+		.filter((l) => l.fin - l.debut > 0.05 && l.texte.trim())
+		.map((l) => ({ ...l, texte: l.texte.slice(0, 300), mots: l.mots.filter((m) => m.fin >= m.debut).map((m) => ({ ...m, texte: m.texte.slice(0, 80) })) }));
+
 	const montage = Montage.parse({
-		titre: titre || 'Mon montage',
+		titre: (titre || 'Mon montage').slice(0, 120),
 		format: brief.format,
 		fps: brief.fps,
 		clips,
 		textes,
 		sous_titres: {
-			actif: brief.sous_titres && lignes.length > 0,
+			actif: brief.sous_titres && lignesPropres.length > 0,
 			langue,
 			langue_origine: langue,
 			style: { modele: modeleSt === 'karaoke' ? 'karaoke' : 'classique', position: brief.format === '9:16' ? 'centre' : 'bas' },
-			pistes: lignes.length ? { [langue]: lignes } : {}
+			pistes: lignesPropres.length ? { [langue]: lignesPropres } : {}
 		},
 		musiques,
 		look: { preset: e.plan?.look ?? brief.look },

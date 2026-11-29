@@ -109,6 +109,16 @@ describe('montage automatique', () => {
 		expect(r.montage.clips[1].effets[0].type).toBe('zoom_avant');
 		expect(r.montage.textes.map((t) => t.texte)).toEqual(['Kyoto', 'Le temple']);
 	});
+	it('passage IA qui commence au milieu d’un mot : sous-titres jamais avant 0 (bug du 29 novembre)', () => {
+		const r = construireMontage({
+			rushes, analyses, brief: Brief.parse({ sous_titres: true }), musiques: [], titreProjet: 'x',
+			plan: { passages: [{ rush_id: 'r1', entree: 5.65, sortie: 9 }, { rush_id: 'r3', entree: 1, sortie: 3 }] }
+		});
+		expect(valider(r.montage).ok).toBe(true);
+		const st = r.montage.sous_titres.pistes.fr;
+		expect(st[0].debut).toBeGreaterThanOrEqual(0);
+		expect(st[0].mots.every((m) => m.debut >= 0)).toBe(true);
+	});
 	it('sans rushes : montage vide valide', () => {
 		const r = construireMontage({ rushes: [], analyses: {}, brief: Brief.parse({}), musiques: [], titreProjet: 'x' });
 		expect(r.montage.clips).toEqual([]);

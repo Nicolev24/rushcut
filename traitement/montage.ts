@@ -388,15 +388,25 @@ async function principal() {
 	await etat({ etape: abonnementClaude() ? 'l’IA choisit les meilleurs passages' : 'choix des meilleurs passages', progression: 0.75 });
 	const plan = await planParClaude(infos, rushes, analyses, brief);
 	await etat({ etape: 'construction du montage', progression: 0.92 });
-	const r = construireMontage({ rushes, analyses, brief, musiques: infos.musiques, titreProjet: infos.projet.nom, plan: plan ?? undefined });
+	let r: ReturnType<typeof construireMontage>;
+	let planUtilise = plan;
+	try {
+		r = construireMontage({ rushes, analyses, brief, musiques: infos.musiques, titreProjet: infos.projet.nom, plan: plan ?? undefined });
+		if (!valider(r.montage).ok) throw new Error('montage IA invalide');
+	} catch (e) {
+		// Le choix de l'IA ne passe pas : on ne perd pas le travail, on monte avec les règles.
+		console.log('plan IA inutilisable :', (e as Error).message.slice(0, 300));
+		planUtilise = null;
+		r = construireMontage({ rushes, analyses, brief, musiques: infos.musiques, titreProjet: infos.projet.nom });
+	}
 	let resume = r.resume;
-	if (!plan) resume += abonnementClaude() ? ' (L’IA n’a pas répondu : montage fait automatiquement, sans IA.)' : ' (Montage automatique sans IA : branche ton abonnement Claude pour un montage plus intelligent.)';
+	if (!planUtilise) resume += abonnementClaude() ? ' (L’IA n’a pas répondu : montage fait automatiquement, sans IA.)' : ' (Montage automatique sans IA : branche ton abonnement Claude pour un montage plus intelligent.)';
 	const v = valider(r.montage);
 	if (!v.ok) throw new Error(`montage invalide : ${v.erreurs.join(' ; ')}`);
 	await postJson(`/generations/${GEN}/resultat`, {
 		montage: v.montage,
 		resume,
-		source: plan ? 'ia' : 'auto',
+		source: planUtilise ? 'ia' : 'auto',
 		alternatives: r.alternatives.map((m) => ({ id: m.id, nom: m.nom }))
 	});
 }
