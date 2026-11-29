@@ -330,7 +330,7 @@ ${musiques || '(aucune)'}
 ## Dérushage (passages utilisables, dans l'ordre de tournage)
 ${texteDerushage(candidats, rushes, analyses)}
 
-Monte cette vidéo comme un excellent monteur humain, en suivant ton manuel. Donne les passages dans l'ordre du montage, par leur numéro. Vérifie que la somme des durées est entre ${mini} et ${maxi} s.`;
+Monte cette vidéo comme un excellent monteur professionnel, en suivant ton manuel. Donne les passages dans l'ordre du montage, par leur numéro. Vérifie que la somme des durées est entre ${mini} et ${maxi} s.`;
 
 	type Reponse = PlanIA & { reflexion?: string; duree_totale?: number; passages: never[]; choix?: never };
 	let messages = prompt;
