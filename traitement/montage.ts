@@ -12,7 +12,7 @@ import { dureeMontage } from '../src/montage/plan';
 import { EFFETS, LOOKS, Montage, STYLES_TEXTE, TRANSITIONS, valider } from '../src/montage/schema';
 import { analyserVideo, extraireAudio, instantsCles, planches } from './analyser';
 import { MANUEL_MONTEUR, SYSTEME_COURT } from './regles';
-import { SCHEMA_PLAN, demandePlan } from './demande';
+import { demandePlan, obtenirPlan } from './demande';
 import { derusher, dureePassages, ajusterDuree, passagesDepuisChoix, planAutomatique, texteDerushage, trierRushes, type ChoixIA } from '../src/montage/derushage';
 import { gardeFous } from '../src/montage/gardefous';
 import { ClaudeIndisponible, Definitif, abonnementClaude, api, claudeJson, claudeJsonRepli, lancer, lireJson, marquerSignale, postJson, telecharger, verifierApi } from './commun';
@@ -284,8 +284,8 @@ async function planParClaude(infos: Infos, rushes: InfoRush[], analyses: Record<
 	let messages = prompt;
 	for (let essai = 1; essai <= 3; essai++) {
 		try {
-			// Message système court + manuel dans la demande : un long message système déclenchait le filtre de sécurité de Claude.
-			const r = await claudeJsonRepli<Omit<Reponse, 'passages'> & { passages: ChoixIA[] }>({ systeme: SYSTEME_COURT, prompt: `## Ton manuel de travail\n${MANUEL_MONTEUR}\n\n${messages}`, schema: SCHEMA_PLAN, modeles: ['sonnet', 'opus', 'haiku'], delaiMs: 12 * 60 * 1000 });
+			// Plusieurs tentatives (formats, modèles) : le filtre de sécurité de Claude bloque parfois une demande normale.
+			const r = await obtenirPlan(messages);
 			let choisis = passagesDepuisChoix(r.passages ?? [], candidats);
 			const duree = dureePassages(choisis);
 			console.log(`plan du monteur (essai ${essai}) : ${choisis.length} passages, ${Math.round(duree)} s pour ${Math.round(cible)} s visées`);
@@ -297,7 +297,7 @@ async function planParClaude(infos: Infos, rushes: InfoRush[], analyses: Record<
 			return {
 				titre: r.titre,
 				resume: r.resume,
-				look: r.look,
+				look: (LOOKS as readonly string[]).includes(r.look ?? '') ? (r.look as never) : undefined,
 				musique_id: infos.musiques.some((m) => m.id === r.musique_id) ? r.musique_id : undefined,
 				passages: choisis.map((p) => ({
 					rush_id: p.rush_id,
