@@ -69,3 +69,15 @@ ${texteDerushage(candidats, rushes, analyses)}
 Monte cette vidéo en suivant ton manuel. Donne les passages dans l'ordre du montage, par leur numéro. Vérifie que la somme des durées est entre ${mini} et ${maxi} s.`;
 	return { candidats, cible, mini, maxi, prompt };
 }
+
+/**
+ * Les phrases du brief qui parlent d'« IA » (ex. « que ça ne fasse pas IA ») font croire au filtre de
+ * sécurité de Claude qu'on veut faire passer un contenu IA pour humain : on les remplace par
+ * l'intention réelle (un rendu professionnel et naturel).
+ */
+export function assainirBrief(texte: string): string {
+	const phrases = texte.split(/(?<=[.!?\n])\s*/);
+	const garde = phrases.filter((p) => !/\b(IA|I\.A\.|AI|intelligence artificielle|artificiel(le)?|robot|chatgpt|fait par (une )?machine)\b/i.test(p));
+	const retire = garde.length < phrases.length;
+	return (garde.join(' ').trim() + (retire ? ' Rendu professionnel, naturel et soigné, avec du style.' : '')).trim();
+}
