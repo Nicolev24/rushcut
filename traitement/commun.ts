@@ -160,9 +160,10 @@ export async function claudeJsonRepli<T>(o: Parameters<typeof claudeJson>[0] & {
 	throw derniere ?? new ClaudeIndisponible('aucun modèle');
 }
 
-export async function claudeJson<T>(o: { systeme: string; prompt: string; schema: object; modele?: 'haiku' | 'sonnet' | 'opus'; images?: { dossier: string; fichiers: string[] }; delaiMs?: number }): Promise<T> {
+export async function claudeJson<T>(o: { systeme: string; prompt: string; schema: object | null; modele?: 'haiku' | 'sonnet' | 'opus'; images?: { dossier: string; fichiers: string[] }; delaiMs?: number }): Promise<T> {
 	if (!abonnementClaude()) throw new ClaudeIndisponible('abonnement Claude non branché');
-	const args = ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(o.schema), '--system-prompt', o.systeme, '--model', o.modele ?? 'sonnet', '--no-session-persistence'];
+	// Sans schéma (o.schema = null) : le format est décrit dans la demande et la réponse est lue comme du texte JSON.
+	const args = ['-p', '--output-format', 'json', ...(o.schema ? ['--json-schema', JSON.stringify(o.schema)] : []), '--system-prompt', o.systeme, '--model', o.modele ?? 'sonnet', '--no-session-persistence'];
 	let prompt = o.prompt;
 	if (o.images?.fichiers.length) {
 		args.push('--tools', 'Read', '--add-dir', o.images.dossier, '--permission-mode', 'dontAsk', '--allowedTools', 'Read');
@@ -191,10 +192,17 @@ export async function claudeJson<T>(o: { systeme: string; prompt: string; schema
 	}
 	if (d.is_error) throw new ClaudeIndisponible(String(d.result ?? '').slice(0, 300));
 	if (d.structured_output && typeof d.structured_output === 'object') return d.structured_output as T;
+	const texte = String(d.result ?? '');
 	try {
-		return JSON.parse(String(d.result ?? '')) as T;
+		return JSON.parse(texte) as T;
 	} catch {
-		throw new ClaudeIndisponible('JSON illisible');
+		// réponse en texte : on extrait le bloc JSON (éventuellement entre ```json … ```)
+		const bloc = /```(?:json)?\s*([\s\S]*?)```/.exec(texte)?.[1] ?? texte.slice(texte.indexOf('{'), texte.lastIndexOf('}') + 1);
+		try {
+			return JSON.parse(bloc) as T;
+		} catch {
+			throw new ClaudeIndisponible('JSON illisible');
+		}
 	}
 }
 
