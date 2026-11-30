@@ -15,6 +15,7 @@ export const SCHEMA_PLAN = {
 		titre: { type: 'string' },
 		resume: { type: 'string', description: 'Ce que tu as fait, en une ou deux phrases simples, pour Nicolas' },
 		musique_id: { type: 'string', description: 'id du morceau choisi, ou chaîne vide' },
+		mots_cles: { type: 'array', items: { type: 'string' }, description: 'Mots-clés à mettre en couleur dans les sous-titres (exactement comme prononcés)' },
 		look: { type: 'string', enum: [...LOOKS] },
 		duree_totale: { type: 'number', description: 'Somme des durées des passages choisis, en secondes' },
 		passages: {
@@ -34,15 +35,16 @@ export const SCHEMA_PLAN = {
 					broll: {
 						type: 'array',
 						description: 'Passages [image] posés par-dessus ce passage parlé (la voix continue). Vide si inutile.',
-						items: { type: 'object', properties: { c: { type: 'string' }, debut_relatif: { type: 'number' } }, required: ['c', 'debut_relatif'] }
+						items: { type: 'object', properties: { c: { type: 'string' }, debut_relatif: { type: 'number' }, style: { type: 'string', enum: ['plein', 'carte'] } }, required: ['c', 'debut_relatif', 'style'] }
 					},
+					accents: { type: 'array', items: { type: 'number' }, description: 'Zooms d’accent : secondes depuis le début du passage parlé' },
 					raison: { type: 'string' }
 				},
-				required: ['c', 'entree', 'sortie', 'role', 'son', 'transition', 'effet', 'texte', 'broll', 'raison']
+				required: ['c', 'entree', 'sortie', 'role', 'son', 'transition', 'effet', 'texte', 'broll', 'accents', 'raison']
 			}
 		}
 	},
-	required: ['reflexion', 'titre', 'resume', 'duree_totale', 'passages', 'musique_id', 'look']
+	required: ['reflexion', 'titre', 'resume', 'duree_totale', 'passages', 'musique_id', 'mots_cles', 'look']
 };
 
 
@@ -61,7 +63,7 @@ Titre souhaité : ${brief.titre || nomProjet}
 DURÉE DU MONTAGE : entre ${mini} et ${maxi} secondes (visée : ${Math.round(cible)} s). Le dérushage contient ${Math.round(total)} s de bons passages.
 Format ${brief.format} — plateforme ${brief.plateforme} — rythme ${brief.rythme} (plans [image] de ${L}, variés) — ambiance ${brief.ambiance}
 Ordre : ${brief.chronologique ? 'chronologique' : 'construis la meilleure histoire'} — titres de lieux : ${brief.titres_lieux ? 'oui, sobres' : 'non'} — garder la parole : ${brief.garder_parole ? 'oui, c’est le cœur de la vidéo' : 'non, surtout des images'} — sous-titres : ${brief.sous_titres ? 'oui (en bas de l’image)' : 'non'}
-Musique : ${brief.musique ? `oui${brief.musique_style ? ` (style souhaité : ${brief.musique_style})` : ''} — choisis le morceau le plus juste` : 'non : le son réel reste partout'}
+Musique : ${brief.musique || candidats.some((c) => c.ambiance) ? `oui${brief.musique_style ? ` (style souhaité : ${brief.musique_style})` : ''} — sous les plans d'AMBIANCE (son coupé) et très bas sous la parole ; choisis le morceau le plus juste` : 'non'}
 
 ## Musiques disponibles
 ${musiques || '(aucune)'}
@@ -69,7 +71,7 @@ ${musiques || '(aucune)'}
 ## Dérushage (passages, dans l'ordre de tournage)
 ${texteDerushage(candidats, rushes, analyses)}
 
-Monte cette vidéo en suivant ton manuel. Donne les passages dans l'ordre du montage, par leur numéro. Vérifie que la somme des durées est entre ${mini} et ${maxi} s.`;
+Monte cette vidéo en suivant ton manuel : d'abord le fil des prises [PAROLE] (une seule prise par idée, dans l'ordre logique), puis les plans [AMBIANCE] en plans de coupe (broll) ou en respirations, puis les accents et les mots-clés. Donne les passages dans l'ordre du montage, par leur numéro. Vérifie que la somme des durées des passages (sans compter les broll, posés par-dessus) est entre ${mini} et ${maxi} s.`;
 	return { candidats, cible, mini, maxi, prompt };
 }
 
@@ -101,13 +103,14 @@ export function schemaLeger(): object {
 
 const FORMAT_TEXTE = `## Format de ta réponse
 Réfléchis d'abord comme un monteur (histoire, meilleurs moments, meilleure prise de chaque scène, durée totale), puis réponds avec un objet JSON :
-{"titre": "...", "resume": "...", "musique_id": "", "look": "naturel", "duree_totale": 60, "passages": [{"c": "C12", "entree": -1, "sortie": -1, "role": "parole", "son": "normal", "transition": "coupe", "effet": "", "texte": "", "style_texte": "titre", "broll": [{"c": "C15", "debut_relatif": 2}], "raison": "..."}]}`;
+{"titre": "...", "resume": "...", "musique_id": "", "mots_cles": ["..."], "look": "naturel", "duree_totale": 60, "passages": [{"c": "C12", "entree": -1, "sortie": -1, "role": "parole", "son": "normal", "transition": "coupe", "effet": "", "texte": "", "style_texte": "titre", "broll": [{"c": "C15", "debut_relatif": 2, "style": "plein"}], "accents": [4.2], "raison": "..."}]}`;
 
 export interface ReponsePlan {
 	titre?: string;
 	resume?: string;
 	musique_id?: string;
 	look?: string;
+	mots_cles?: string[];
 	passages: ChoixIA[];
 }
 

@@ -8,6 +8,7 @@ import { qualiteA, type AnalyseRush } from './analyse';
 import type { InfoRush } from './auto';
 import { longueurPlan, type Brief } from './brief';
 import { fusionner } from './plan';
+import { typeFinal, voixDe, zoneUtile } from './tri';
 
 export type Alerte = 'hors_texte' | 'autre_prise' | 'mise_en_place' | 'fin_de_prise' | 'prise_interrompue';
 
@@ -29,11 +30,13 @@ export interface PassageCandidat {
 	meilleure?: string;
 	/** Voix entendue au micro mais pas comprise par la transcription. */
 	voixSansTexte?: boolean;
+	/** Plan d'un rush classé « ambiance » : son coupé, musique. */
+	ambiance?: boolean;
 }
 
 /** Phrases « hors texte » : on se prépare, on recommence, on rate. */
 export const HORS_TEXTE =
-	/\b(on (la |le )?(re)?commence|je (re)?commence|on (la |le )?refait|on refait|je (la |le )?refais|c'?est bon\s*\?|c'?est parti|ça tourne|ca tourne|tu filmes|ça filme|ca filme|ça enregistre|action|coupez?|attends?|attendez|vas[- ]y|allez on y va|on y va\s*\?|moteur|stop|merde|putain|mince|zut|pardon|désolé|desole|oups|je me suis trompée?|trompée?|non non|euh non|une seconde|deux secondes|je reprends|reprends)\b/i;
+	/\b(on (la |le )?(re)?commence|je (re)?commence|on (la |le )?refait|on refait|je (la |le )?refais|c'?est bon\s*\?|c'?est parti|ça tourne|ca tourne|tu filmes|ça filme|ca filme|ça enregistre|moteur action|coupez|attends|attendez|vas[- ]y|allez on y va|on y va\s*\?|moteur|stop|merde|putain|mince|zut|pardon|désolé|desole|oups|je me suis trompée?|trompée?|non non|euh non|une seconde|deux secondes|je reprends|reprends)\b/i;
 
 const MOTS_VIDES = new Set(['les', 'des', 'une', 'pour', 'que', 'qui', 'dans', 'est', 'avec', 'sur', 'pas', 'vous', 'nous', 'mais', 'aux', 'par', 'the', 'and', 'you', 'this', 'that', 'ces', 'son', 'ses', 'sont', 'ont', 'cette', 'tout', 'plus', 'très']);
 
@@ -90,8 +93,13 @@ export function derusher(rushes: InfoRush[], analyses: Record<string, AnalyseRus
 		if (duree < 0.5) return;
 		const local: Omit<PassageCandidat, 'id'>[] = [];
 		const nom = `R${i + 1}`;
-		const voix = fusionner((a?.activite ?? []).map(([x, y]) => [x, y] as [number, number]), 0.3);
-		const phrases = a?.phrases ?? [];
+		const type = r.type ?? typeFinal(a, null, r.son);
+		// Prise ratée ou inutilisable : rien de ce rush n'entre dans le montage.
+		if (type === 'ratee' || type === 'exclu') return;
+		const [utileD, utileF] = zoneUtile(a, duree);
+		// Plan d'ambiance : on ignore les sons de voix (bruit de fond), tout est image, son coupé.
+		const voix = type === 'ambiance' ? [] : voixDe(a).filter(([x, y]) => y > utileD && x < utileF);
+		const phrases = type === 'ambiance' ? [] : (a?.phrases ?? []).filter((p) => p.fin > utileD && p.debut < utileF);
 
 		// 1) La parole d'une prise reste ENTIÈRE : les phrases qui se suivent (et la voix entendue
 		//    au micro autour d'elles) forment un seul bloc, du premier au dernier mot. On ne coupe
@@ -160,7 +168,9 @@ export function derusher(rushes: InfoRush[], analyses: Record<string, AnalyseRus
 		// 3) Plans visuels SANS voix (sinon on couperait quelqu'un qui parle), sur les changements de plan
 		const occupe = fusionner([...parole, ...voix], 0.4);
 		const marge = Math.min(0.4, duree * 0.08);
-		const bornes = [marge, ...(a?.plans ?? []).filter((t) => t > marge + 0.5 && t < duree - 0.5), duree - Math.min(0.25, duree * 0.05)];
+		const debutI = Math.max(marge, utileD);
+		const finI = Math.min(duree - Math.min(0.25, duree * 0.05), utileF);
+		const bornes = [debutI, ...(a?.plans ?? []).filter((t) => t > debutI + 0.5 && t < finI - 0.5), finI];
 		const longueur = Math.max(L.cible, 3);
 		const premiereVraie = parles.find((c) => !c.alerte);
 		for (let k = 0; k < bornes.length - 1; k++) {
@@ -176,7 +186,7 @@ export function derusher(rushes: InfoRush[], analyses: Record<string, AnalyseRus
 					// Dans une prise où l'on parle, tout ce qui n'est pas la parole est du temps mort.
 					const alerte: Alerte | undefined =
 						vuEnPlace || (premiereVraie && fin <= premiereVraie.entree + 0.1) ? 'mise_en_place' : parles.length ? 'fin_de_prise' : undefined;
-					if (q >= 0.25) local.push({ rush_id: r.id, rush: nom, entree: arrondi(t), sortie: arrondi(fin), duree: arrondi(fin - t), type: 'image', description: decrire(a, t, fin), score: arrondi(q), alerte });
+					if (q >= 0.25) local.push({ rush_id: r.id, rush: nom, entree: arrondi(t), sortie: arrondi(fin), duree: arrondi(fin - t), type: 'image', description: decrire(a, t, fin), score: arrondi(q), alerte, ambiance: type === 'ambiance' || undefined });
 					t = fin;
 				}
 			}
@@ -241,12 +251,15 @@ export function texteDerushage(candidats: PassageCandidat[], rushes: InfoRush[],
 		const nom = `R${i + 1}`;
 		const a = analyses[r.id];
 		const l = parRush.get(nom) ?? [];
-		const entete = `### ${nom} — « ${r.nom} » — ${r.duree.toFixed(1)} s${r.date ? ` — filmé le ${r.date.slice(0, 16).replace('T', ' ')}` : ''}${r.son ? '' : ' — sans son'}${a?.resume ? `\n${a.resume}` : ''}`;
+		const f = a?.fiche;
+		const type = r.type ?? typeFinal(a, null, r.son);
+		const nomType = type === 'parole' ? 'PAROLE' : type === 'ambiance' ? 'AMBIANCE' : 'ÉCARTÉ';
+		const entete = `### ${nom} — ${nomType} — « ${r.nom} » — ${r.duree.toFixed(1)} s${r.date ? ` — filmé le ${r.date.slice(0, 16).replace('T', ' ')}` : ''}${r.son ? '' : ' — sans son'}${f?.qui_parle && type === 'parole' ? `\nQui parle : ${f.qui_parle}` : ''}${f?.resume || a?.resume ? `\n${f?.resume || a?.resume}` : ''}${f?.note ? ` (note ${f.note}/10)` : ''}`;
 		const lignes = l.map((c) => {
 			const base =
 				c.type === 'parole'
-					? `${c.id} [parole, ${c.duree.toFixed(1)} s] « ${c.texte} »${c.description ? ` — image : ${c.description}` : ''}`
-					: `${c.id} [image, ${c.duree.toFixed(1)} s] ${c.description || 'plan sans description'} — qualité ${Math.round(c.score * 10)}/10`;
+					? `${c.id} [PAROLE, ${c.duree.toFixed(1)} s, son gardé] « ${c.texte} »${c.description ? ` — image : ${c.description}` : ''}`
+					: `${c.id} [${c.ambiance ? 'AMBIANCE' : 'image'}, ${c.duree.toFixed(1)} s, son coupé + musique] ${c.description || 'plan sans description'} — qualité ${Math.round(c.score * 10)}/10`;
 			return `${base}${c.groupe ? ` — prise ${c.groupe}${c.meilleure === c.id ? ' ★ MEILLEURE PRISE' : ''}` : ''}${c.alerte ? ` — ⚠ ${TEXTES_ALERTES[c.alerte]}${c.alerte === 'autre_prise' && c.meilleure ? ` (garde plutôt ${c.meilleure})` : ''}` : ''}`;
 		});
 		blocs.push([entete, ...(lignes.length ? lignes : ['(aucun passage exploitable)'])].join('\n'));
@@ -269,7 +282,8 @@ export interface ChoixIA {
 	effet?: string;
 	texte?: string;
 	style_texte?: string;
-	broll?: { c: string; debut_relatif: number }[];
+	broll?: { c: string; debut_relatif: number; style?: string }[];
+	accents?: number[];
 	raison?: string;
 }
 
@@ -279,7 +293,7 @@ export interface PassageChoisi {
 	sortie: number;
 	candidat: PassageCandidat;
 	choix: ChoixIA;
-	broll: { rush_id: string; entree: number; sortie: number; debut_relatif: number }[];
+	broll: { rush_id: string; entree: number; sortie: number; debut_relatif: number; style: 'plein' | 'carte' }[];
 }
 
 type Morceau = { rush_id: string; entree: number; sortie: number };
@@ -334,7 +348,7 @@ export function passagesDepuisChoix(choix: ChoixIA[], candidats: PassageCandidat
 		const broll = (ch.broll ?? [])
 			.map((b) => ({ b, cand: chercher(b.c, candidats) }))
 			.filter((x) => x.cand && x.cand.type === 'image' && !x.cand.alerte && x.cand.id !== c.id && !out.some((p) => chevauche(p, x.cand!) || p.broll.some((b) => chevauche(b, x.cand!))))
-			.map((x) => ({ rush_id: x.cand!.rush_id, entree: x.cand!.entree, sortie: x.cand!.sortie, debut_relatif: Math.max(0, Number(x.b.debut_relatif) || 0) }));
+			.map((x) => ({ rush_id: x.cand!.rush_id, entree: x.cand!.entree, sortie: x.cand!.sortie, debut_relatif: Math.max(0, Number(x.b.debut_relatif) || 0), style: x.b.style === 'carte' ? ('carte' as const) : ('plein' as const) }));
 		out.push({ rush_id: c.rush_id, entree, sortie, candidat: c, choix: ch, broll });
 	}
 	return out;

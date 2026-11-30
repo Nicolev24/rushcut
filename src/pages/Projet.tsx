@@ -3,6 +3,7 @@ import { api, type Projet, type Rush } from '../api';
 import Dialogue from '../composants/Dialogue';
 import { Attention, Crayon, Envoyer, Film, Lecture, Poubelle, Relancer, Retour } from '../composants/Icones';
 import Lecteur from '../composants/Lecteur';
+import TriVideos from '../composants/TriVideos';
 import { abonner, ajouterFichiers, listeEnvois, quandRushEnvoye, reessayer, retirer, retirerTermines, type Envoi } from '../envois';
 import { ETAPES, duree, taille, tempsRestant } from '../format';
 import { estVideo } from '../local/analyse';
@@ -193,6 +194,8 @@ export default function PageProjet({ id }: { id: string }) {
 					<span className="text-3xl">›</span>
 				</button>
 			)}
+
+			<TriVideos projetId={id} rushes={rushes} onChange={() => void charger()} />
 
 			{/* Zone d'ajout */}
 			<section className={`mb-6 rounded-3xl border p-4 transition ${survol ? 'border-accent bg-accent/5' : 'border-ligne bg-surface'}`}>

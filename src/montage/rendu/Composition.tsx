@@ -168,9 +168,11 @@ function PlanVideo({ clip, dureeImages, transitionImages, medias, lookGeneral, a
 	const eff = styleEffets(clip.effets, frame, dureeImages, fps);
 	const tr = styleTransition(clip.transition, frame, transitionImages);
 	const media = mediaDe(medias, clip.id, clip.rush_id);
+	const accent = zoomAccent(clip.accents ?? [], frame / fps / clip.vitesse);
+	const transform = [eff.transform, accent > 1 ? `scale(${accent})` : ''].filter(Boolean).join(' ') || undefined;
 	return (
 		<AbsoluteFill style={{ overflow: 'hidden', ...tr.style }}>
-			<AbsoluteFill style={{ transform: eff.transform, filter: look.filtre }}>
+			<AbsoluteFill style={{ transform, filter: look.filtre }}>
 				<Video media={media} entree={clip.entree} vitesse={clip.vitesse} volume={clip.volume} cadrage={clip.cadrage} apercu={apercu} fond={clip.fond} gel={clip.gel} />
 				{eff.glitch > 0 && (
 					<AbsoluteFill style={{ mixBlendMode: 'screen', opacity: 0.55, transform: `translateX(${eff.glitch * 2.5}%)`, filter: 'hue-rotate(160deg) saturate(3)' }}>
@@ -186,12 +188,50 @@ function PlanVideo({ clip, dureeImages, transitionImages, medias, lookGeneral, a
 	);
 }
 
+/** Zoom d'accent (punch-in) : cadre resserré d'un coup, avec 2 images d'adoucissement. */
+export function zoomAccent(accents: Clip['accents'], t: number): number {
+	for (const a of accents) {
+		if (t < a.t || t > a.t + a.duree) continue;
+		const entree = Math.min(1, (t - a.t) / 0.06);
+		return 1 + (a.zoom - 1) * entree;
+	}
+	return 1;
+}
+
 function PlanSuperpose({ s, medias, look, apercu }: { s: Superposition; medias: Record<string, Media>; look: Montage['look']; apercu?: boolean }) {
 	const frame = useCurrentFrame();
-	const { fps } = useVideoConfig();
+	const { fps, width, height } = useVideoConfig();
 	const duree = (s.sortie - s.entree) / s.vitesse;
 	const opacite = interpolate(frame, [0, 0.2 * fps, duree * fps - 0.2 * fps, duree * fps], [0, 1, 1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
 	const l = renduLook(look);
+	if (s.style === 'carte') {
+		// Vignette arrondie en haut de l'image : on voit à la fois la personne qui parle et ce qu'elle montre.
+		const arrivee = spring({ frame, fps, config: { damping: 18, stiffness: 160 } });
+		const depart = interpolate(frame, [duree * fps - 0.25 * fps, duree * fps], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+		const portrait = height > width;
+		const largeur = width * (portrait ? 0.9 : 0.46);
+		const hauteur = portrait ? Math.min(height * 0.36, largeur * 0.75) : largeur * 0.5625;
+		return (
+			<AbsoluteFill style={{ alignItems: 'center', justifyContent: 'flex-start', paddingTop: height * (portrait ? 0.07 : 0.06) }}>
+				<div
+					style={{
+						width: largeur,
+						height: hauteur,
+						borderRadius: Math.min(width, height) * 0.035,
+						overflow: 'hidden',
+						position: 'relative',
+						boxShadow: '0 18px 50px rgba(0,0,0,0.45)',
+						border: `${Math.max(2, width * 0.004)}px solid rgba(255,255,255,0.9)`,
+						transform: `translateY(${(1 - arrivee) * -40 + depart * -30}px) scale(${0.9 + 0.1 * arrivee})`,
+						opacity: Math.min(arrivee * 1.4, 1 - depart),
+						filter: l.filtre
+					}}
+				>
+					<Video media={mediaDe(medias, s.id, s.rush_id)} entree={s.entree} vitesse={s.vitesse} volume={s.volume} cadrage={s.cadrage} apercu={apercu} />
+				</div>
+			</AbsoluteFill>
+		);
+	}
 	return (
 		<AbsoluteFill style={{ opacity: opacite, filter: l.filtre }}>
 			<Video media={mediaDe(medias, s.id, s.rush_id)} entree={s.entree} vitesse={s.vitesse} volume={s.volume} cadrage={s.cadrage} apercu={apercu} />
@@ -283,7 +323,7 @@ function SousTitresVue({ montage, largeur }: { montage: Montage; largeur: number
 	if (!ligne) return null;
 	const s = st.style;
 	const u = largeur / 1080;
-	if (s.modele === 'reels') return <SousTitreReels ligne={ligne} index={lignes.indexOf(ligne)} t={t} s={s} u={u} />;
+	if (s.modele === 'reels') return <SousTitreReels ligne={ligne} enValeur={lignes.some((l) => l.cle) ? ligne.cle : ligneEnValeur(ligne.texte, lignes.indexOf(ligne))} t={t} s={s} u={u} />;
 	const police = famille(s.police);
 	const base = (s.modele === 'gros_centre' ? 76 : s.modele === 'karaoke' ? 64 : 46) * s.taille * u;
 	const contour = s.contour ? `${Math.max(2, base * 0.07)}px` : '0';
@@ -330,11 +370,11 @@ export function ligneEnValeur(texte: string, index: number): boolean {
 }
 
 /** Style « réseaux » (vidéo de référence) : 2-3 mots, gros, gras, au milieu-bas, petit « pop » d'apparition. */
-function SousTitreReels({ ligne, index, t, s, u }: { ligne: LigneSousTitre; index: number; t: number; s: Montage['sous_titres']['style']; u: number }) {
+function SousTitreReels({ ligne, enValeur, t, s, u }: { ligne: LigneSousTitre; enValeur: boolean; t: number; s: Montage['sous_titres']['style']; u: number }) {
 	const { height, width } = useVideoConfig();
 	const taille = Math.min(width, height) * 0.085 * s.taille;
 	const pop = interpolate(t - ligne.debut, [0, 0.12], [0.86, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-	const couleur = ligneEnValeur(ligne.texte, index) ? s.surlignage : s.couleur;
+	const couleur = enValeur ? s.surlignage : s.couleur;
 	const haut = s.position === 'haut' ? 0.16 : s.position === 'bas' ? 0.74 : 0.58;
 	return (
 		<AbsoluteFill style={{ alignItems: 'center', justifyContent: 'flex-start', paddingTop: height * haut, paddingLeft: 40 * u, paddingRight: 40 * u }}>

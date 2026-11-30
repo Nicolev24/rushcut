@@ -7,7 +7,7 @@ import type { Montage } from './schema';
 
 const normaliser = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-export function gardeFous(m: Montage, analyses: Record<string, AnalyseRush>, rushesAvecSon: Set<string> | null = null): Montage {
+export function gardeFous(m: Montage, analyses: Record<string, AnalyseRush>, rushesAvecSon: Set<string> | null = null, ambiances: Set<string> = new Set()): Montage {
 	const avecMusique = m.musiques.length > 0;
 	const places = placer(m.clips);
 
@@ -16,6 +16,8 @@ export function gardeFous(m: Montage, analyses: Record<string, AnalyseRush>, rus
 		const a = analyses[c.rush_id];
 		const sonPresent = rushesAvecSon ? rushesAvecSon.has(c.rush_id) : true;
 		if (!sonPresent || c.gel) return { ...c, volume: c.gel ? 0 : c.volume };
+		// Rush d'ambiance (choisi au tri) : son coupé sous la musique, même si l'on entend des voix de fond.
+		if (ambiances.has(c.rush_id)) return { ...c, volume: avecMusique ? 0 : Math.min(c.volume, 0.35) };
 		const parle = parleEntre(a, c.entree, c.sortie);
 		let volume = Math.min(c.volume, 1.2);
 		if (parle && volume < 1) volume = 1;

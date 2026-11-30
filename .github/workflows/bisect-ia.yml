@@ -1,25 +1,50 @@
-# Cherche ce qui fait refuser une demande par Claude. N'affiche que « accepté / refusé ».
-name: Test du filtre de l'IA
+# Essai du tri et du montage sur le dernier vrai projet. Rien n'est montré dans l'app :
+# le journal (public) ne contient que des chiffres et des types, jamais de texte ni d'image.
+# Les analyses faites sont gardées (elles servent ensuite au vrai montage).
+name: Essai du monteur
 on:
   workflow_dispatch:
 permissions:
   contents: read
   id-token: write
 jobs:
-  test:
+  essai:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: |
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: traitement/requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-small-v1
+      - uses: actions/cache@v4
+        with:
+          path: ~/modeles
+          key: visage-face-landmarker-v1
+      - name: Installer
+        run: |
+          mkdir -p ~/modeles
+          [ -s ~/modeles/face_landmarker.task ] || curl -sSfL -o ~/modeles/face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install -q -r traitement/requirements.txt
           npm ci --no-audit --no-fund > /dev/null
           npm install -g @anthropic-ai/claude-code > /dev/null
-      - name: Test
+      - name: Essai
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           API: https://rushcut.nicoleveugle.workers.dev
-        run: npx tsx outils/bisect-ia.ts
+          MODELE_VISAGE: /home/runner/modeles/face_landmarker.task
+          ESSAI_TRI: '1'
+        run: |
+          J=$(curl -s -H "authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=rushcut" | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])')
+          export GENERATION_ID=$(curl -s -H "authorization: Bearer $J" "$API/api/traitement/diagnostic" | python3 -c 'import json,sys;print(next(g["id"] for g in json.load(sys.stdin)["generations"] if g["type"]=="montage"))')
+          npx tsx traitement/montage.ts

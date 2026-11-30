@@ -36,7 +36,7 @@ export function insererRush(m: Montage, rush: { id: string; duree: number }, t: 
 	const entree = marge;
 	const sortie = Math.min(rush.duree - Math.min(0.2, rush.duree * 0.05), entree + longueur);
 	if (sortie - entree < 0.25) return m;
-	const clip: Clip = { id: nid(), rush_id: rush.id, entree, sortie, vitesse: 1, volume: 1, effets: [], cadrage: { x: 0.5, y: 0.5, zoom: 1 }, fond: 'remplir', gel: false };
+	const clip: Clip = { id: nid(), rush_id: rush.id, entree, sortie, vitesse: 1, volume: 1, effets: [], cadrage: { x: 0.5, y: 0.5, zoom: 1 }, fond: 'remplir', gel: false, accents: [] };
 	const p = t === null ? null : planA(m.clips, t);
 	const i = p ? p.index + 1 : m.clips.length;
 	return { ...m, clips: [...m.clips.slice(0, i), clip, ...m.clips.slice(i)] };
@@ -59,7 +59,7 @@ export function ajouterSuperposition(m: Montage, rush: { id: string; duree: numb
 	const entree = Math.min(0.5, rush.duree * 0.1);
 	const sortie = Math.min(rush.duree - 0.1, entree + longueur);
 	if (sortie - entree < 0.25) return m;
-	return { ...m, superpositions: [...m.superpositions, { id: nid(), rush_id: rush.id, debut: Math.max(0, t), entree, sortie, vitesse: 1, volume: 0, cadrage: { x: 0.5, y: 0.5, zoom: 1 } }] };
+	return { ...m, superpositions: [...m.superpositions, { id: nid(), rush_id: rush.id, debut: Math.max(0, t), entree, sortie, vitesse: 1, volume: 0, cadrage: { x: 0.5, y: 0.5, zoom: 1 }, style: 'plein' }] };
 }
 
 export function ajouterTexte(m: Montage, t: number, nid: Id, modele: Partial<Texte> = {}): { montage: Montage; id: string } {

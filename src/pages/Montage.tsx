@@ -99,7 +99,7 @@ export default function PageMontage({ id }: { id: string }) {
 				setMusiques(mu.musiques);
 				const g = m.generation;
 				const recent = g && Date.now() - Date.parse(g.maj_le) < 45 * 60 * 1000;
-				setGeneration(g && recent && (g.statut === 'attente' || g.statut === 'en_cours') ? g : null);
+				setGeneration(g && recent && g.type !== 'analyse' && (g.statut === 'attente' || g.statut === 'en_cours') ? g : null);
 				const cible = ouvrirId ?? m.courant?.id;
 				if (cible && cible !== m.courant?.id) {
 					const v = await appel<VersionResume & { montage: Montage }>(`/montages/${cible}`);

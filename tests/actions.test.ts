@@ -63,8 +63,8 @@ describe('actions de l’éditeur', () => {
 describe('fichiers', () => {
 	it('sous-titres .srt', () => {
 		const srt = versSrt([
-			{ id: '2', debut: 4.5, fin: 6, texte: 'Deuxième', mots: [] },
-			{ id: '1', debut: 0.25, fin: 3.999, texte: 'Bonjour à tous', mots: [] }
+			{ id: '2', debut: 4.5, fin: 6, texte: 'Deuxième', mots: [], cle: false },
+			{ id: '1', debut: 0.25, fin: 3.999, texte: 'Bonjour à tous', mots: [], cle: false }
 		]);
 		expect(srt).toBe('1\n00:00:00,250 --> 00:00:03,999\nBonjour à tous\n\n2\n00:00:04,500 --> 00:00:06,000\nDeuxième\n');
 	});

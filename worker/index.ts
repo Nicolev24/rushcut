@@ -40,6 +40,8 @@ interface Rush {
 	cle_vignettes: string | null;
 	metadonnees: string | null;
 	source: string;
+	fiche?: string | null;
+	tri?: string | null;
 	cree_le: string;
 	maj_le: string;
 }
@@ -153,6 +155,8 @@ async function rushPublic(env: Env, r: Rush) {
 		parts_faites: partsFaites,
 		metadonnees: r.metadonnees ? JSON.parse(r.metadonnees) : null,
 		analyse_le: (r as Rush & { analyse_le?: string | null }).analyse_le ?? null,
+		fiche: r.fiche ? JSON.parse(r.fiche) : null,
+		tri: r.tri ?? null,
 		miniature: r.cle_miniature ? await lienSigne(secret, r.cle_miniature, duree) : null,
 		proxy: r.cle_proxy ? await lienSigne(secret, r.cle_proxy, duree) : null,
 		vignettes: r.cle_vignettes ? await lienSigne(secret, r.cle_vignettes, duree) : null,
@@ -406,6 +410,15 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 		if (!(await env.FICHIERS.head(cle))) throw new ErreurHttp(409, 'Aperçu introuvable.');
 		await majRush(env, r.id, { cle_proxy: cle });
 		return json({ ok: true });
+	}
+
+	// Tri des vidéos : Nicolas corrige le classement de l'IA (ou revient à son choix avec null).
+	if ((p = /^\/rushes\/([a-z0-9]+)\/tri$/.exec(chemin)) && m === 'POST') {
+		const r = await lireRush(env, p[1]);
+		const c = (await req.json()) as { tri?: string | null };
+		const tri = c.tri && ['parole', 'ambiance', 'ratee', 'exclu'].includes(c.tri) ? c.tri : null;
+		await env.DB.prepare('update rushes set tri = ?, maj_le = ? where id = ?').bind(tri, maintenant(), r.id).run();
+		return json({ ok: true, tri });
 	}
 
 	if ((p = /^\/rushes\/([a-z0-9]+)\/relancer$/.exec(chemin)) && m === 'POST') {

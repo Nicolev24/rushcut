@@ -58,6 +58,8 @@ export const Clip = z
 		fond: z.enum(['remplir', 'flou', 'noir']).default('remplir'),
 		/** Arrêt sur image : l'image d'entrée reste figée pendant toute la durée du plan. */
 		gel: z.boolean().default(false),
+		/** Zooms d'accent (punch-in) : à t secondes après le début du plan, le cadre se resserre pendant « duree ». */
+		accents: z.array(z.object({ t: z.number().min(0).max(36000), duree: z.number().min(0.3).max(10).default(2.5), zoom: z.number().min(1).max(1.6).default(1.12) })).max(30).default([]),
 		note: z.string().max(300).optional()
 	})
 	.refine((c) => c.sortie - c.entree >= 0.2, { message: 'Plan trop court (0,2 s minimum)' });
@@ -73,7 +75,9 @@ export const Superposition = z
 		sortie: secondes,
 		vitesse: z.number().min(0.25).max(4).default(1),
 		volume: z.number().min(0).max(2).default(0),
-		cadrage: Cadrage.default(Cadrage.parse({}))
+		cadrage: Cadrage.default(Cadrage.parse({})),
+		/** plein : remplit l'écran ; carte : vignette arrondie en haut, la personne qui parle reste visible. */
+		style: z.enum(['plein', 'carte']).default('plein')
 	})
 	.refine((c) => c.sortie - c.entree >= 0.2, { message: 'Plan trop court' });
 export type Superposition = z.infer<typeof Superposition>;
@@ -94,7 +98,7 @@ export const Texte = z.object({
 export type Texte = z.infer<typeof Texte>;
 
 export const Mot = z.object({ debut: secondes, fin: secondes, texte: z.string().max(80) });
-export const LigneSousTitre = z.object({ id, debut: secondes, fin: secondes, texte: z.string().max(300), mots: z.array(Mot).default([]) });
+export const LigneSousTitre = z.object({ id, debut: secondes, fin: secondes, texte: z.string().max(300), mots: z.array(Mot).default([]), /** contient un mot-clé (mis en couleur) */ cle: z.boolean().default(false) });
 export type LigneSousTitre = z.infer<typeof LigneSousTitre>;
 
 export const StyleSousTitres = z.object({
@@ -113,6 +117,8 @@ export const SousTitres = z.object({
 	langue: z.string().max(5).default('fr'), // langue affichée
 	langue_origine: z.string().max(5).default('fr'),
 	style: StyleSousTitres.default(StyleSousTitres.parse({})),
+	/** Mots-clés choisis par le monteur, mis en couleur dans les sous-titres. */
+	mots_cles: z.array(z.string().max(40)).max(40).default([]),
 	pistes: z.record(z.string().max(5), z.array(LigneSousTitre)).default({})
 });
 export type SousTitres = z.infer<typeof SousTitres>;

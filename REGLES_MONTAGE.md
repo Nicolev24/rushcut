@@ -36,3 +36,14 @@ du premier au dernier mot), coupes franches et serrées entre les prises, plans 
 par-dessus la voix, sous-titres de 2-3 mots au milieu-bas de l'image avec un mot-clé en jaune de temps en temps.
 Une seule bonne prise par partie du texte ; tout ce qui entoure la parole dans une prise (mise en place,
 temps morts, fin) n'est jamais monté ; un même moment d'une vidéo n'apparaît jamais deux fois.
+
+## Nouvelle méthode (30 novembre 2026) : écouter, regarder, trier, puis monter
+1. **Écoute** (`traitement/voix.py`, gratuit) : un détecteur de VOIX humaine (Silero) remplace le volume du son
+   (une machine ou le vent ne passent plus pour de la parole) ; MediaPipe regarde si la bouche de la personne filmée bouge.
+2. **Fiche de dérushage** : Claude regarde les images ET lit ce que l'on entend, puis classe chaque rush
+   (parole / ambiance / ratée / inutilisable), dit qui parle, la partie utile et une note.
+3. **Tri des vidéos** (page du projet) : Nicolas voit le classement et corrige d'un toucher ; son choix passe avant tout.
+4. **Montage** : les prises « parole » forment la colonne (son toujours gardé, prise entière) ; les rushes « ambiance »
+   passent son coupé avec une musique de fond, en plans de coupe (plein écran ou en carte) ou en respirations.
+Les règles de réflexion sont des **skills** dans `.claude/skills/` (derushage-monteur, monteur-video,
+sous-titres-pro, animations-montage), lues par Claude à chaque analyse et à chaque montage.

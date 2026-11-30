@@ -26,6 +26,29 @@ export type Moment = z.infer<typeof Moment>;
 export const Mesure = z.object({ t: z.number(), luminosite: z.number(), nettete: z.number(), mouvement: z.number().default(0), son_db: z.number().default(-60) });
 export type Mesure = z.infer<typeof Mesure>;
 
+export const TYPES_RUSH = ['parole', 'ambiance', 'ratee', 'exclu'] as const;
+export type TypeRush = (typeof TYPES_RUSH)[number];
+
+export const FicheRush = z.object({
+	/** parole : quelqu'un explique quelque chose, on garde le son ; ambiance : images d'illustration, son coupé + musique ;
+	 *  ratee : prise ratée ou doublon d'une meilleure prise ; exclu : inutilisable (sol, poche, flou). */
+	type: z.enum(TYPES_RUSH).default('ambiance'),
+	/** Qui parle : « Nicolas face caméra », « Nicolas hors champ », « un client », « personne »… */
+	qui_parle: z.string().default(''),
+	/** Ce qu'il explique (parole) ou ce qu'on voit (ambiance), en une phrase. */
+	resume: z.string().default(''),
+	/** Pourquoi ce classement, en mots simples (montré à Nicolas). */
+	raison: z.string().default(''),
+	/** Partie utile du rush (secondes) : sans la mise en place ni la fin. */
+	debut_utile: z.number().default(0),
+	fin_utile: z.number().default(-1),
+	/** Note de la prise ou du plan (1 à 10). */
+	note: z.number().default(5),
+	/** Source du classement : claude (a regardé) ou regles (sans IA). */
+	source: z.enum(['claude', 'regles']).default('regles')
+});
+export type FicheRush = z.infer<typeof FicheRush>;
+
 export const AnalyseRush = z.object({
 	rush_id: z.string(),
 	version: z.number().default(1),
@@ -40,7 +63,17 @@ export const AnalyseRush = z.object({
 	mesures: z.array(Mesure).default([]),
 	moments: z.array(Moment).default([]),
 	resume: z.string().default(''),
-	vision: z.boolean().default(false)
+	vision: z.boolean().default(false),
+	/** Voix HUMAINE (détecteur Silero) : le bruit, le vent ou une machine n'y sont pas. null = pas encore écouté. */
+	voix: z.array(z.tuple([z.number(), z.number()])).nullable().default(null),
+	/** Part des images où l'on voit un visage (0 à 1) ; null = vidéo pas regardée. */
+	visage: z.number().nullable().default(null),
+	/** Pour chaque moment de voix : la bouche de la personne filmée bouge-t-elle ? (0 à 1) */
+	bouche: z.array(z.tuple([z.number(), z.number(), z.number()])).default([]),
+	/** Mouvement de la bouche quand personne ne parle (référence). */
+	bouche_silence: z.number().nullable().default(null),
+	/** Fiche de dérushage écrite par Claude après avoir regardé les images et lu la parole. */
+	fiche: FicheRush.nullable().default(null)
 });
 export type AnalyseRush = z.infer<typeof AnalyseRush>;
 

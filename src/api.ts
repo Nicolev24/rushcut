@@ -39,6 +39,10 @@ export interface Rush {
 	vignettes: string | null;
 	analyse: string | null;
 	analyse_le: string | null;
+	/** Ce que l'IA a compris de la vidéo (tri). */
+	fiche: { type: 'parole' | 'ambiance' | 'ratee' | 'exclu'; qui_parle?: string; resume?: string; raison?: string; note?: number; source?: string } | null;
+	/** Choix de Nicolas (remplace celui de l'IA). */
+	tri: 'parole' | 'ambiance' | 'ratee' | 'exclu' | null;
 	cree_le: string;
 	maj_le: string;
 }
@@ -90,5 +94,6 @@ export const api = {
 		appel<{ ok: true }>(`/projets/${id}`, { method: 'PATCH', body: JSON.stringify({ nom }) }),
 	supprimerProjet: (id: string) => appel<{ ok: true }>(`/projets/${id}`, { method: 'DELETE' }),
 	supprimerRush: (id: string) => appel<{ ok: true }>(`/rushes/${id}`, { method: 'DELETE' }),
-	relancerRush: (id: string) => appel<{ rush: Rush }>(`/rushes/${id}/relancer`, { method: 'POST' })
+	relancerRush: (id: string) => appel<{ rush: Rush }>(`/rushes/${id}/relancer`, { method: 'POST' }),
+	trierRush: (id: string, tri: Rush['tri']) => appel<{ ok: true }>(`/rushes/${id}/tri`, { method: 'POST', body: JSON.stringify({ tri }) })
 };

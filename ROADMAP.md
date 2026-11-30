@@ -60,6 +60,14 @@
 - [x] Design refait façon CapCut : barre d'outils toujours visible (contextuelle quand on touche un élément), réglages en feuille par-dessus la timeline, iPad à l'horizontale en 2 colonnes, marges des écrans corrigées (encoche / barre du bas)
 - [x] Nouvelles fonctions : voix off enregistrée dans l'app (musique baissée automatiquement), fond flou pour les vidéos verticales, arrêt sur image, préréglages d'export (YouTube, Reel/TikTok, LinkedIn), réduction du bruit et du vent à l'export
 
+## Nouvelle méthode du 30 novembre 2026 🧪 (en test)
+- Écoute : vraie détection de la voix humaine (Silero) + bouche qui bouge (MediaPipe), au lieu du volume du son.
+- Claude regarde et lit chaque vidéo et rédige une fiche de dérushage (qui parle, parole ou ambiance, prise ratée, partie utile).
+- Écran « Tri des vidéos » dans le projet : corriger le classement d'un toucher.
+- Montage : voix toujours gardée (prises entières), ambiance son coupé + musique, zooms d'accent, plans de coupe en carte,
+  sous-titres style réseaux avec mots-clés en jaune choisis par le monteur.
+- Skills du monteur dans `.claude/skills/` (dérushage, montage, sous-titres, animations).
+
 ## Limites connues (choix du 0 €)
 - En envoi complet (secours), l'original est remplacé par une version 1080p après conversion.
 - Rendu de l'export sur GitHub : environ 1 à 2 fois la durée de la vidéo en 1080p, nettement plus en 4K.

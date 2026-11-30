@@ -95,7 +95,8 @@ describe('garde-fous', () => {
 
 describe('dérushage de monteur : prises, hors texte, voix', () => {
 	const ph = (debut: number, fin: number, texte: string) => ({ debut, fin, texte, mots: texte.split(' ').map((m, i, l) => mot(debut + ((fin - debut) * i) / l.length, debut + ((fin - debut) * (i + 0.9)) / l.length, m)) });
-	const rs: InfoRush[] = ['A', 'B', 'C'].map((x, i) => ({ id: `p${i}`, nom: `IMG_${i}.MOV`, duree: 12, date: `2026-11-29T10:0${i}:00Z`, orientation: 'paysage', son: true }));
+	// p2 : classé « parole » au tri (voix que la transcription n'a pas comprise)
+	const rs: InfoRush[] = ['A', 'B', 'C'].map((x, i) => ({ id: `p${i}`, nom: `IMG_${i}.MOV`, duree: 12, date: `2026-11-29T10:0${i}:00Z`, orientation: 'paysage', son: true, type: i === 2 ? ('parole' as const) : undefined }));
 	const an = {
 		p0: AnalyseRush.parse({ rush_id: 'p0', duree: 12, phrases: [ph(3, 6, 'Nous présentons notre nouveau service de livraison'), ph(6.5, 7.5, 'attends on recommence')] }),
 		p1: AnalyseRush.parse({ rush_id: 'p1', duree: 12, phrases: [ph(4, 9, 'Nous présentons notre nouveau service de livraison rapide.')], activite: [[3.9, 10.2]] }),
@@ -121,7 +122,7 @@ describe('dérushage de monteur : prises, hors texte, voix', () => {
 		const bonne = c.find((x) => x.rush_id === 'p1' && x.type === 'parole')!;
 		expect(bonne.sortie).toBeGreaterThan(10);
 	});
-	it('voix entendue mais non transcrite : passage parlé, et aucun plan visuel ne la coupe', () => {
+	it('voix non transcrite dans un rush classé « parole » : passage parlé, et aucun plan visuel ne la coupe', () => {
 		const v = c.find((x) => x.rush_id === 'p2' && x.voixSansTexte)!;
 		expect(v.type).toBe('parole');
 		expect(c.filter((x) => x.rush_id === 'p2' && x.type === 'image').every((x) => x.sortie <= 2 || x.entree >= 5)).toBe(true);

@@ -209,7 +209,7 @@ export async function routesAppPhase2(req: Request, env: Env, url: URL, chemin: 
 	if ((p = /^\/projets\/([a-z0-9]+)\/generations$/.exec(chemin)) && m === 'POST') {
 		const projet = await exigerProjet(env, p[1]);
 		const c = (await req.json()) as { type?: string; brief?: unknown; demande?: string; montage_id?: string; langues?: string[] };
-		const type = ['montage', 'chat', 'traduction'].includes(c.type ?? '') ? c.type! : 'montage';
+		const type = ['montage', 'chat', 'traduction', 'analyse'].includes(c.type ?? '') ? c.type! : 'montage';
 		const enCours = await un<{ id: string }>(env, "select id from generations where projet_id = ? and statut in ('attente','en_cours') and maj_le > ?", projet.id, new Date(Date.now() - 45 * 60 * 1000).toISOString());
 		if (enCours) throw new ErreurHttp(409, 'Un travail de l’IA est déjà en cours pour ce projet. Attends qu’il se termine.');
 		const prets = await un<{ n: number }>(env, "select count(*) as n from rushes where projet_id = ? and statut = 'pret'", projet.id);
@@ -485,6 +485,7 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 						nom: r.nom_fichier,
 						source: r.source,
 						metadonnees: meta,
+						tri: r.tri ?? null,
 						proxy: r.cle_proxy ? await lienSigne(s, r.cle_proxy, 6 * 3600, url.origin) : null,
 						travail: r.cle_travail ? await lienSigne(s, r.cle_travail, 6 * 3600, url.origin) : null,
 						analyse: r.cle_analyse ? await lienSigne(s, r.cle_analyse, 6 * 3600, url.origin) : null,
@@ -529,10 +530,13 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 		if (!r) throw new ErreurHttp(404, 'Rush introuvable.');
 		const texte = await req.text();
 		if (texte.length > 8_000_000) throw new ErreurHttp(400, 'Analyse trop grosse.');
-		JSON.parse(texte);
+		const analyse = JSON.parse(texte) as { fiche?: Record<string, unknown> | null };
 		const cle = `${dossierRush(r.projet_id, r.id)}analyse.json`;
 		await env.FICHIERS.put(cle, texte, { httpMetadata: { contentType: 'application/json' } });
-		await env.DB.prepare('update rushes set cle_analyse = ?, analyse_le = ?, maj_le = ? where id = ?').bind(cle, maintenant(), maintenant(), r.id).run();
+		// La fiche (petite) est gardée en base pour l'écran « Tri des vidéos ».
+		const f = analyse.fiche;
+		const fiche = f ? JSON.stringify({ type: f.type, qui_parle: String(f.qui_parle ?? '').slice(0, 120), resume: String(f.resume ?? '').slice(0, 300), raison: String(f.raison ?? '').slice(0, 300), note: f.note, source: f.source }) : null;
+		await env.DB.prepare('update rushes set cle_analyse = ?, analyse_le = ?, fiche = ?, maj_le = ? where id = ?').bind(cle, maintenant(), fiche, maintenant(), r.id).run();
 		return json({ ok: true });
 	}
 
