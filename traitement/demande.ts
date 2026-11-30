@@ -1,6 +1,6 @@
 // Construction de la demande de montage envoyée à Claude (partagée par le travail de montage et les tests).
 import type { AnalyseRush } from '../src/montage/analyse';
-import type { InfoMusique, InfoRush } from '../src/montage/auto';
+import type { InfoImage, InfoMusique, InfoRush } from '../src/montage/auto';
 import type { Brief } from '../src/montage/brief';
 import { derusher, texteDerushage, type PassageCandidat } from '../src/montage/derushage';
 import { EFFETS, LOOKS, STYLES_TEXTE, TRANSITIONS } from '../src/montage/schema';
@@ -38,9 +38,14 @@ export const SCHEMA_PLAN = {
 						items: { type: 'object', properties: { c: { type: 'string' }, debut_relatif: { type: 'number' }, style: { type: 'string', enum: ['plein', 'carte'] } }, required: ['c', 'debut_relatif', 'style'] }
 					},
 					accents: { type: 'array', items: { type: 'number' }, description: 'Zooms d’accent : secondes depuis le début du passage parlé' },
+					logos: {
+						type: 'array',
+						description: 'Logos/images de la bibliothèque à montrer pendant ce passage (rarement)',
+						items: { type: 'object', properties: { image_id: { type: 'string' }, debut_relatif: { type: 'number' }, duree: { type: 'number' }, position: { type: 'string', enum: ['haut_gauche', 'haut_droite', 'bas_gauche', 'bas_droite', 'centre', 'haut'] } }, required: ['image_id', 'debut_relatif', 'duree', 'position'] }
+					},
 					raison: { type: 'string' }
 				},
-				required: ['c', 'entree', 'sortie', 'role', 'son', 'transition', 'effet', 'texte', 'broll', 'accents', 'raison']
+				required: ['c', 'entree', 'sortie', 'role', 'son', 'transition', 'effet', 'texte', 'broll', 'accents', 'logos', 'raison']
 			}
 		}
 	},
@@ -48,7 +53,7 @@ export const SCHEMA_PLAN = {
 };
 
 
-export function demandePlan(nomProjet: string, musiquesDispo: InfoMusique[], rushes: InfoRush[], analyses: Record<string, AnalyseRush>, brief: Brief): { candidats: PassageCandidat[]; cible: number; mini: number; maxi: number; prompt: string } | null {
+export function demandePlan(nomProjet: string, musiquesDispo: InfoMusique[], rushes: InfoRush[], analyses: Record<string, AnalyseRush>, brief: Brief, images: InfoImage[] = []): { candidats: PassageCandidat[]; cible: number; mini: number; maxi: number; prompt: string } | null {
 	const candidats = derusher(rushes, analyses, brief);
 	if (!candidats.length) return null;
 	const total = candidats.filter((c) => !c.alerte).reduce((s, c) => s + c.duree, 0);
@@ -68,10 +73,13 @@ Musique : ${brief.musique || candidats.some((c) => c.ambiance) ? `oui${brief.mus
 ## Musiques disponibles
 ${musiques || '(aucune)'}
 
+## Logos et images de Nicolas (à poser à l'écran avec RETENUE : quand on parle de cette marque ou de ce produit, ou une fois au début/à la fin ; jamais plus d'un toutes les 10 s)
+${images.map((i) => `- ${i.id} : « ${i.nom} »`).join('\n') || '(aucun)'}
+
 ## Dérushage (passages, dans l'ordre de tournage)
 ${texteDerushage(candidats, rushes, analyses)}
 
-Monte cette vidéo en suivant ton manuel : d'abord le fil des prises [PAROLE] (une seule prise par idée, dans l'ordre logique), puis les plans [AMBIANCE] en plans de coupe (broll) ou en respirations, puis les accents et les mots-clés. Donne les passages dans l'ordre du montage, par leur numéro. Vérifie que la somme des durées des passages (sans compter les broll, posés par-dessus) est entre ${mini} et ${maxi} s.`;
+Les prises ont DÉJÀ été choisies et découpées (une seule prise par scène, les ratées et les doublons sont retirés) : n'en cherche pas d'autres. Assemble-les comme un monteur : d'abord le fil des prises [PAROLE] dans l'ordre logique, puis les plans [AMBIANCE] en plans de coupe (broll) ou en courtes respirations, puis les accents, les mots-clés et, seulement si c'est pertinent, un logo. Donne les passages dans l'ordre du montage, par leur numéro. Vérifie que la somme des durées des passages (sans compter les broll, posés par-dessus) est entre ${mini} et ${maxi} s.`;
 	return { candidats, cible, mini, maxi, prompt };
 }
 
@@ -103,7 +111,7 @@ export function schemaLeger(): object {
 
 const FORMAT_TEXTE = `## Format de ta réponse
 Réfléchis d'abord comme un monteur (histoire, meilleurs moments, meilleure prise de chaque scène, durée totale), puis réponds avec un objet JSON :
-{"titre": "...", "resume": "...", "musique_id": "", "mots_cles": ["..."], "look": "naturel", "duree_totale": 60, "passages": [{"c": "C12", "entree": -1, "sortie": -1, "role": "parole", "son": "normal", "transition": "coupe", "effet": "", "texte": "", "style_texte": "titre", "broll": [{"c": "C15", "debut_relatif": 2, "style": "plein"}], "accents": [4.2], "raison": "..."}]}`;
+{"titre": "...", "resume": "...", "musique_id": "", "mots_cles": ["..."], "look": "naturel", "duree_totale": 60, "passages": [{"c": "C12", "entree": -1, "sortie": -1, "role": "parole", "son": "normal", "transition": "coupe", "effet": "", "texte": "", "style_texte": "titre", "broll": [{"c": "C15", "debut_relatif": 2, "style": "plein"}], "accents": [4.2], "logos": [], "raison": "..."}]}`;
 
 export interface ReponsePlan {
 	titre?: string;

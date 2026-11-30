@@ -94,9 +94,16 @@ export function derusher(rushes: InfoRush[], analyses: Record<string, AnalyseRus
 		const local: Omit<PassageCandidat, 'id'>[] = [];
 		const nom = `R${i + 1}`;
 		const type = r.type ?? typeFinal(a, null, r.son);
-		// Prise ratée ou inutilisable : rien de ce rush n'entre dans le montage.
+		// Prise ratée, inutilisable, ou écartée au choix des prises : rien de ce rush n'entre dans le montage.
 		if (type === 'ratee' || type === 'exclu') return;
+		if (a?.fiche?.choisie === false) return;
 		const [utileD, utileF] = zoneUtile(a, duree);
+		// Prise parlée déjà choisie et découpée aux mots : un seul passage, exactement cette découpe.
+		if (type === 'parole' && a?.fiche?.choisie === true && utileF - utileD >= 0.5) {
+			const texte = (a.phrases ?? []).flatMap((p) => (p.mots.length ? p.mots : [{ debut: p.debut, fin: p.fin, texte: p.texte }])).filter((m) => m.debut >= utileD - 0.05 && m.fin <= utileF + 0.05).map((m) => m.texte.trim()).join(' ');
+			sortie.push({ id: `C${++n}`, rush_id: r.id, rush: nom, entree: arrondi(utileD), sortie: arrondi(utileF), duree: arrondi(utileF - utileD), type: 'parole', texte: texte || '(voix non comprise par la transcription)', description: decrire(a, utileD, utileF), score: arrondi(0.5 + (a.fiche.note ?? 5) / 20), voixSansTexte: !texte || undefined });
+			return;
+		}
 		// Plan d'ambiance : on ignore les sons de voix (bruit de fond), tout est image, son coupé.
 		const voix = type === 'ambiance' ? [] : voixDe(a).filter(([x, y]) => y > utileD && x < utileF);
 		const phrases = type === 'ambiance' ? [] : (a?.phrases ?? []).filter((p) => p.fin > utileD && p.debut < utileF);
@@ -284,6 +291,7 @@ export interface ChoixIA {
 	style_texte?: string;
 	broll?: { c: string; debut_relatif: number; style?: string }[];
 	accents?: number[];
+	logos?: { image_id: string; debut_relatif: number; duree: number; position?: string }[];
 	raison?: string;
 }
 

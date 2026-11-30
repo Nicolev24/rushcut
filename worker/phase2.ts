@@ -394,6 +394,46 @@ export async function routesAppPhase2(req: Request, env: Env, url: URL, chemin: 
 		}
 	}
 
+	// ---- Logos et images
+	if (chemin === '/images' && m === 'GET') {
+		const l = await tous<Record<string, unknown>>(env, 'select * from images order by cree_le desc');
+		const secret = await secretDesLiens(env);
+		return json({ images: await Promise.all(l.map(async (x) => ({ ...x, url: await lienSigne(secret, String(x.cle), DUREE_LIEN) }))) });
+	}
+	if (chemin === '/images' && m === 'POST') {
+		const c = (await req.json()) as { nom?: string; taille?: number; type?: string };
+		const nom = (c.nom ?? '').trim().slice(0, 120);
+		const ext = /\.(png|jpe?g|webp|svg)$/i.exec(nom)?.[1]?.toLowerCase().replace('jpeg', 'jpg');
+		if (!nom || !ext || !(Number(c.taille) > 0)) throw new ErreurHttp(400, 'Choisis une image PNG, JPG, WEBP ou SVG.');
+		if (Number(c.taille) > 15 * 1024 * 1024) throw new ErreurHttp(400, 'Cette image est trop lourde (15 Mo maximum).');
+		const id = nouvelId();
+		const types: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml' };
+		await env.DB.prepare('insert into images (id, nom, cle, type_mime, taille, cree_le) values (?, ?, ?, ?, ?, ?)')
+			.bind(id, nom.replace(/\.[a-z0-9]{2,4}$/i, ''), `images/${id}.${ext}`, types[ext], Number(c.taille), maintenant())
+			.run();
+		return json({ id }, 201);
+	}
+	if ((p = /^\/images\/([a-z0-9]+)(\/fichier)?$/.exec(chemin))) {
+		const im = await un<{ id: string; cle: string; type_mime: string | null }>(env, 'select id, cle, type_mime from images where id = ?', p[1]);
+		if (!im) throw new ErreurHttp(404, 'Image introuvable.');
+		if (p[2] && m === 'PUT') {
+			const longueur = Number(req.headers.get('content-length'));
+			if (!req.body || !(longueur > 0) || longueur > 15 * 1024 * 1024) throw new ErreurHttp(400, 'Fichier refusé.');
+			await env.FICHIERS.put(im.cle, req.body, { httpMetadata: { contentType: im.type_mime ?? 'image/png' } });
+			return json({ ok: true });
+		}
+		if (!p[2] && m === 'PATCH') {
+			const c = (await req.json()) as { nom?: string };
+			if (c.nom) await env.DB.prepare('update images set nom = ? where id = ?').bind(c.nom.slice(0, 120), im.id).run();
+			return json({ ok: true });
+		}
+		if (!p[2] && m === 'DELETE') {
+			await env.FICHIERS.delete(im.cle);
+			await env.DB.prepare('delete from images where id = ?').bind(im.id).run();
+			return json({ ok: true });
+		}
+	}
+
 	// ---- Voix off (enregistrées dans l'app)
 	if ((p = /^\/projets\/([a-z0-9]+)\/sons$/.exec(chemin))) {
 		const projet = await exigerProjet(env, p[1]);
@@ -468,6 +508,7 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 		);
 		const s = await secret();
 		const musiques = await tous<Record<string, unknown> & { cle: string }>(env, 'select * from musiques order by cree_le');
+		const images = await tous<{ id: string; nom: string }>(env, 'select id, nom from images order by cree_le');
 		const courant = await un<LigneMontage>(env, 'select * from montages where projet_id = ? order by numero desc limit 1', projet.id);
 		const demande = parse<{ montage_id?: string | null }>(g.demande, {});
 		const vise = demande.montage_id ? await un<LigneMontage>(env, 'select * from montages where id = ?', demande.montage_id) : null;
@@ -500,6 +541,7 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 				})
 			),
 			musiques: musiques.map((x) => ({ id: x.id, nom: x.nom, duree: x.duree, bpm: x.bpm, energie: x.energie, ambiances: parse(String(x.ambiances), []), beats: parse(String(x.beats), []) })),
+			images,
 			montage: vise ? parse(vise.json, null) : courant ? parse(courant.json, null) : null,
 			montage_id: vise?.id ?? courant?.id ?? null
 		});
@@ -535,7 +577,7 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 		await env.FICHIERS.put(cle, texte, { httpMetadata: { contentType: 'application/json' } });
 		// La fiche (petite) est gardée en base pour l'écran « Tri des vidéos ».
 		const f = analyse.fiche;
-		const fiche = f ? JSON.stringify({ type: f.type, qui_parle: String(f.qui_parle ?? '').slice(0, 120), resume: String(f.resume ?? '').slice(0, 300), raison: String(f.raison ?? '').slice(0, 300), note: f.note, source: f.source }) : null;
+		const fiche = f ? JSON.stringify({ type: f.type, qui_parle: String(f.qui_parle ?? '').slice(0, 120), resume: String(f.resume ?? '').slice(0, 300), raison: String(f.raison ?? '').slice(0, 300), note: f.note, source: f.source, scene: String(f.scene ?? '').slice(0, 40), choisie: f.choisie ?? null, probleme: String(f.probleme ?? '').slice(0, 200) }) : null;
 		await env.DB.prepare('update rushes set cle_analyse = ?, analyse_le = ?, fiche = ?, maj_le = ? where id = ?').bind(cle, maintenant(), fiche, maintenant(), r.id).run();
 		return json({ ok: true });
 	}
@@ -628,6 +670,10 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 		for (const id of ids) {
 			const mu = await un<{ cle: string }>(env, 'select cle from musiques where id = ?', id);
 			if (mu) audios[id] = await lienSigne(s, mu.cle, 6 * 3600, url.origin);
+		}
+		for (const id of [...new Set((montage.images ?? []).map((x) => x.image_id))]) {
+			const im = await un<{ cle: string }>(env, 'select cle from images where id = ?', id);
+			if (im) audios[id] = await lienSigne(s, im.cle, 6 * 3600, url.origin);
 		}
 		const voix = await tous<{ id: string; cle: string }>(env, 'select id, cle from sons where projet_id = ?', e.projet_id);
 		for (const v of voix) if (montage.sons.some((x) => x.son_id === v.id)) audios[v.id] = await lienSigne(s, v.cle, 6 * 3600, url.origin);

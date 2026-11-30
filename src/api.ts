@@ -40,7 +40,7 @@ export interface Rush {
 	analyse: string | null;
 	analyse_le: string | null;
 	/** Ce que l'IA a compris de la vidéo (tri). */
-	fiche: { type: 'parole' | 'ambiance' | 'ratee' | 'exclu'; qui_parle?: string; resume?: string; raison?: string; note?: number; source?: string } | null;
+	fiche: { type: 'parole' | 'ambiance' | 'ratee' | 'exclu'; qui_parle?: string; resume?: string; raison?: string; note?: number; source?: string; scene?: string; choisie?: boolean | null; probleme?: string } | null;
 	/** Choix de Nicolas (remplace celui de l'IA). */
 	tri: 'parole' | 'ambiance' | 'ratee' | 'exclu' | null;
 	cree_le: string;

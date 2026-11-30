@@ -64,6 +64,7 @@ export default function PageMontage({ id }: { id: string }) {
 	const [rushes, setRushes] = useState<Rush[]>([]);
 	const [donnees, setDonnees] = useState<Reponse | null>(null);
 	const [musiques, setMusiques] = useState<MusiqueBiblio[]>([]);
+	const [images, setImages] = useState<{ id: string; url: string }[]>([]);
 	const [erreur, setErreur] = useState<string | null>(null);
 	const [ecranBrief, setEcranBrief] = useState(false);
 	const [attente, setAttente] = useState(false);
@@ -97,6 +98,9 @@ export default function PageMontage({ id }: { id: string }) {
 				setRushes(p.rushes);
 				setDonnees(m);
 				setMusiques(mu.musiques);
+				appel<{ images: { id: string; url: string }[] }>('/images')
+					.then((x) => setImages(x.images))
+					.catch(() => undefined);
 				const g = m.generation;
 				const recent = g && Date.now() - Date.parse(g.maj_le) < 45 * 60 * 1000;
 				setGeneration(g && recent && g.type !== 'analyse' && (g.statut === 'attente' || g.statut === 'en_cours') ? g : null);
@@ -253,7 +257,7 @@ export default function PageMontage({ id }: { id: string }) {
 	}, [rushes, versionOriginaux]);
 	const absents = montage ? [...new Set(montage.clips.map((c) => c.rush_id))].filter((id) => !medias[id]).map((id) => parId[id]).filter(Boolean) : [];
 	const choixOriginaux = useRef<HTMLInputElement>(null);
-	const audios = useMemo(() => Object.fromEntries([...musiques.map((m) => [m.id, m.url]), ...sons.map((v) => [v.id, v.url])]), [musiques, sons]);
+	const audios = useMemo(() => Object.fromEntries([...musiques.map((m) => [m.id, m.url]), ...sons.map((v) => [v.id, v.url]), ...images.map((i) => [i.id, i.url])]), [musiques, sons, images]);
 	const nomsMusiques = useMemo(() => Object.fromEntries(musiques.map((m) => [m.id, m.nom])), [musiques]);
 	const prets = rushes.filter((r) => r.statut === 'pret');
 

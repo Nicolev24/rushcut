@@ -7,7 +7,8 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AnalyseRush, FicheRush, hesitationsDe, type Mesure, type Moment } from '../src/montage/analyse';
 import { boucheParle, dureeVoix, typeFinal, typeParRegles, voixDe } from '../src/montage/tri';
-import { construireMontage, rafraichirParole, type InfoMusique, type InfoRush, type PlanIA } from '../src/montage/auto';
+import { construireMontage, rafraichirParole, type InfoImage, type InfoMusique, type InfoRush, type PlanIA } from '../src/montage/auto';
+import { choisirPrises } from './prises';
 import { Brief } from '../src/montage/brief';
 import { dureeMontage } from '../src/montage/plan';
 import { EFFETS, LOOKS, Montage, STYLES_TEXTE, TRANSITIONS, valider } from '../src/montage/schema';
@@ -55,6 +56,8 @@ interface Infos {
 	demande: { brief?: unknown; demande?: string; montage_id?: string | null; langues?: string[] };
 	rushes: RushServeur[];
 	musiques: InfoMusique[];
+	/** Logos et images de la bibliothèque (à poser à l'écran). */
+	images: InfoImage[];
 	montage: unknown;
 	montage_id: string | null;
 }
@@ -359,7 +362,7 @@ function decrireRushes(rushes: InfoRush[], analyses: Record<string, AnalyseRush>
 
 async function planParClaude(infos: Infos, rushes: InfoRush[], analyses: Record<string, AnalyseRush>, brief: Brief): Promise<PlanIA | null> {
 	if (!abonnementClaude()) return null;
-	const d = demandePlan(infos.projet.nom, infos.musiques, rushes, analyses, brief);
+	const d = demandePlan(infos.projet.nom, infos.musiques, rushes, analyses, brief, infos.images);
 	if (!d) return null;
 	const { candidats, cible, mini, maxi, prompt } = d;
 
@@ -391,10 +394,12 @@ async function planParClaude(infos: Infos, rushes: InfoRush[], analyses: Record<
 					// Le son suit le tri : parole gardée, ambiance coupée (musique).
 					son: p.candidat.type === 'parole' ? 'normal' : p.candidat.ambiance ? 'muet' : p.choix.son,
 					accents: p.candidat.type === 'parole' ? (p.choix.accents ?? []).map(Number).filter((x) => x > 0) : [],
-					transition: (p.choix.transition as never) || undefined,
-					effet: (p.choix.effet as never) || undefined,
-					texte: p.choix.texte || undefined,
-					style_texte: (p.choix.style_texte as never) || undefined,
+					// Valeurs nettoyées : un mot inconnu ne doit jamais faire jeter tout le montage.
+					transition: (TRANSITIONS as readonly string[]).includes(p.choix.transition ?? '') ? (p.choix.transition as never) : undefined,
+					effet: (EFFETS as readonly string[]).includes(p.choix.effet ?? '') ? (p.choix.effet as never) : undefined,
+					texte: p.choix.texte ? String(p.choix.texte).slice(0, 120) : undefined,
+					style_texte: (STYLES_TEXTE as readonly string[]).includes(p.choix.style_texte ?? '') ? (p.choix.style_texte as never) : undefined,
+					logos: (p.choix.logos ?? []).filter((l) => infos.images.some((im) => im.id === l.image_id)),
 					broll: p.broll,
 					raison: p.choix.raison
 				}))
@@ -499,7 +504,7 @@ async function essai(infos: Infos, rushes: InfoRush[], analyses: Record<string, 
 	for (const [i, r] of tries.entries()) {
 		const a = analyses[r.id];
 		const b = boucheParle(a);
-		console.log(`R${i + 1} ${r.duree.toFixed(1)} s : ${r.type?.toUpperCase()} (${a?.fiche?.source ?? '?'}) — voix ${dureeVoix(a).toFixed(1)} s, ${a?.phrases.reduce((n, p) => n + p.mots.length, 0) ?? 0} mots, visage ${a?.visage === null || a?.visage === undefined ? '?' : Math.round(a.visage * 100) + ' %'}, bouche ${b === null ? '?' : Math.round(b * 100) + ' %'}, règles : ${typeParRegles(a, r.son).type}, note ${a?.fiche?.note ?? '?'}`);
+		console.log(`R${i + 1} ${r.duree.toFixed(1)} s : ${r.type?.toUpperCase()} (${a?.fiche?.source ?? '?'}) — voix ${dureeVoix(a).toFixed(1)} s, ${a?.phrases.reduce((n, p) => n + p.mots.length, 0) ?? 0} mots, visage ${a?.visage === null || a?.visage === undefined ? '?' : Math.round(a.visage * 100) + ' %'}, bouche ${b === null ? '?' : Math.round(b * 100) + ' %'}, règles : ${typeParRegles(a, r.son).type}, note ${a?.fiche?.note ?? '?'} — ${a?.fiche?.choisie === false ? 'ÉCARTÉE' : 'gardée'}${a?.fiche?.scene ? ` scène ${a.fiche.scene}` : ''} [${a?.fiche?.debut_utile?.toFixed(2)}–${a?.fiche?.fin_utile?.toFixed(2)}]`);
 	}
 	const brief = Brief.parse(infos.demande.brief ?? {});
 	const plan = await planParClaude(infos, rushes, analyses, brief);
@@ -520,13 +525,32 @@ async function principal() {
 		throw new MessageFr('Cette fonction a besoin de ton abonnement Claude : ajoute le secret CLAUDE_CODE_OAUTH_TOKEN dans GitHub (voir Réglages de l’app).');
 	}
 	const analyses = type === 'traduction' ? {} : await analyserTout(infos);
+	if (type === 'analyse' || type === 'montage') {
+		// Étapes 1 et 2 : choix des prises (toutes les vidéos comparées) et découpe au mot près.
+		await etat({ etape: 'l’IA compare les prises et choisit les bonnes', progression: 0.82 });
+		const infosR = infos.rushes.map((r) => versInfoRush(r, analyses[r.id]));
+		const fiches = await choisirPrises(
+			infos.rushes.map((r) => ({ id: r.id, video: r.proxy ?? r.travail, planche: r.planches?.[0] ?? null, tri: r.tri ?? null, portrait: r.metadonnees?.orientation === 'portrait' })),
+			infosR,
+			analyses,
+			Brief.parse(infos.demande.brief ?? {}),
+			join(DOSSIER, 'prises')
+		);
+		if (fiches)
+			for (const [id, f] of Object.entries(fiches)) {
+				if (!analyses[id]) continue;
+				analyses[id] = { ...analyses[id], fiche: f };
+				await api(`/rushes/${id}/analyse`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(analyses[id]) }).catch((e) => console.log('choix non enregistré :', (e as Error).message));
+			}
+	}
 	const rushes = infos.rushes.map((r) => versInfoRush(r, analyses[r.id]));
 	if (ESSAI) return essai(infos, rushes, analyses);
 
 	if (type === 'analyse') {
 		// Seulement regarder et trier les vidéos : Nicolas vérifie le tri avant de lancer le montage.
-		const n = (t: string) => rushes.filter((r) => r.type === t).length;
-		await etat({ statut: 'fini', etape: 'fini', progression: 1, message: `Tri terminé : ${n('parole')} où tu parles, ${n('ambiance')} d’ambiance, ${n('ratee') + n('exclu')} écartée(s).` });
+		const gardee = (r: InfoRush) => analyses[r.id]?.fiche?.choisie !== false && r.type !== 'ratee' && r.type !== 'exclu';
+		const n = (t: string) => rushes.filter((r) => r.type === t && gardee(r)).length;
+		await etat({ statut: 'fini', etape: 'fini', progression: 1, message: `Tri terminé : ${n('parole')} prise(s) parlée(s) gardée(s), ${n('ambiance')} plan(s) d’ambiance, ${rushes.filter((r) => !gardee(r)).length} vidéo(s) écartée(s) (ratées ou doublons).` });
 		return;
 	}
 
@@ -552,19 +576,32 @@ async function principal() {
 		const cands = derusher(rushes, analyses, brief);
 		const total = cands.filter((c) => !c.alerte).reduce((t, c) => t + c.duree, 0);
 		const choisis = planAutomatique(cands, Math.min(brief.duree_cible, total), brief.garder_parole);
-		if (choisis.length) plan = { passages: choisis.map((p) => ({ rush_id: p.rush_id, entree: p.entree, sortie: p.sortie, son: p.choix.son })) };
+		if (choisis.length) plan = { passages: choisis.map((p) => ({ rush_id: p.rush_id, entree: p.entree, sortie: p.sortie, son: p.candidat.ambiance ? 'muet' : p.choix.son })) };
 	}
 	await etat({ etape: 'construction du montage', progression: 0.92 });
-	let r: ReturnType<typeof construireMontage>;
+	let r: ReturnType<typeof construireMontage> | null = null;
 	let planUtilise = plan;
-	try {
-		r = construireMontage({ rushes, analyses, brief, musiques: infos.musiques, titreProjet: infos.projet.nom, plan: plan ?? undefined });
-		if (!valider(r.montage).ok) throw new Error('montage IA invalide');
-	} catch (e) {
-		// Le choix de l'IA ne passe pas : on ne perd pas le travail, on monte avec les règles.
-		console.log('plan IA inutilisable :', (e as Error).message.slice(0, 300));
+	const entrees = { rushes, analyses, brief, musiques: infos.musiques, images: infos.images, titreProjet: infos.projet.nom };
+	// Le travail de l'IA n'est jamais jeté pour un détail : on réessaie sans les effets, transitions,
+	// textes et logos ; puis avec les seules prises choisies (jamais les ratées ni les doublons).
+	const essais: (PlanIA | null)[] = plan ? [plan, { ...plan, passages: plan.passages.map((p) => ({ ...p, effet: undefined, transition: undefined, texte: undefined, style_texte: undefined, logos: [] })) }] : [];
+	for (const p of essais) {
+		try {
+			const x = construireMontage({ ...entrees, plan: p ?? undefined });
+			const v = valider(x.montage);
+			if (!v.ok) throw new Error(v.erreurs.slice(0, 3).join(' ; '));
+			r = x;
+			break;
+		} catch (e) {
+			console.log('plan IA à corriger :', (e as Error).message.slice(0, 300));
+		}
+	}
+	if (!r) {
 		planUtilise = null;
-		r = construireMontage({ rushes, analyses, brief, musiques: infos.musiques, titreProjet: infos.projet.nom });
+		const cands = derusher(rushes, analyses, brief);
+		const total = cands.filter((c) => !c.alerte).reduce((t, c) => t + c.duree, 0);
+		const choisis = planAutomatique(cands, Math.min(brief.duree_cible, total), brief.garder_parole);
+		r = construireMontage({ ...entrees, plan: choisis.length ? { passages: choisis.map((p) => ({ rush_id: p.rush_id, entree: p.entree, sortie: p.sortie, son: p.candidat.ambiance ? 'muet' : p.choix.son })) } : undefined });
 	}
 	let resume = r.resume;
 	if (!planIA || !planUtilise) resume += abonnementClaude() ? ' (L’IA n’a pas répondu : montage fait automatiquement, sans IA.)' : ' (Montage automatique sans IA : branche ton abonnement Claude pour un montage plus intelligent.)';

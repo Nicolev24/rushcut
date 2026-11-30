@@ -45,7 +45,12 @@ export const FicheRush = z.object({
 	/** Note de la prise ou du plan (1 à 10). */
 	note: z.number().default(5),
 	/** Source du classement : claude (a regardé) ou regles (sans IA). */
-	source: z.enum(['claude', 'regles']).default('regles')
+	source: z.enum(['claude', 'regles']).default('regles'),
+	/** Choix des prises (toutes les vidéos comparées) : scène, prise gardée ou non, complète, problème. */
+	scene: z.string().default(''),
+	choisie: z.boolean().nullable().default(null),
+	complete: z.boolean().nullable().default(null),
+	probleme: z.string().default('')
 });
 export type FicheRush = z.infer<typeof FicheRush>;
 

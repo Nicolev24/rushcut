@@ -10,6 +10,8 @@ import { caleSurBeat, fusionner, placer } from './plan';
 import { sansChevauchement } from './derushage';
 import {
 	Montage,
+	POSITIONS_IMAGE,
+	type ImageEcran,
 	type Clip,
 	type Effet,
 	type LigneSousTitre,
@@ -38,6 +40,11 @@ export interface InfoMusique {
 	beats: number[];
 }
 
+export interface InfoImage {
+	id: string;
+	nom: string;
+}
+
 export interface PassageIA {
 	rush_id: string;
 	entree: number;
@@ -54,6 +61,8 @@ export interface PassageIA {
 	broll?: { rush_id: string; entree: number; sortie: number; debut_relatif: number; style?: 'plein' | 'carte' }[];
 	/** Accents : secondes (depuis le début du passage) où l'on resserre le cadre d'un coup (punch-in). */
 	accents?: number[];
+	/** Logos/images posés pendant ce passage (secondes depuis son début). */
+	logos?: { image_id: string; debut_relatif: number; duree: number; position?: string }[];
 }
 
 export interface PlanIA {
@@ -71,6 +80,7 @@ export interface Entrees {
 	analyses: Record<string, AnalyseRush>;
 	brief: Brief;
 	musiques: InfoMusique[];
+	images?: InfoImage[];
 	titreProjet: string;
 	plan?: PlanIA;
 	graine?: number;
@@ -224,8 +234,8 @@ function lignesSousTitres(
 	motsCles: string[] = []
 ): LigneSousTitre[] {
 	const cles = new Set(motsCles.flatMap((k) => normaliserMot(k).split(' ')).filter((m) => m.length >= 3));
-	const maxMots = modele === 'reels' ? 3 : modele === 'court' ? 4 : 9;
-	const maxCar = modele === 'reels' ? 20 : modele === 'court' ? 24 : 42;
+	const maxMots = modele === 'reels' ? 5 : modele === 'court' ? 4 : 9;
+	const maxCar = modele === 'reels' ? 30 : modele === 'court' ? 24 : 42;
 	const lignes: LigneSousTitre[] = [];
 	for (const p of places) {
 		const a = analyses[p.clip.rush_id];
@@ -422,12 +432,26 @@ export function construireMontage(e: Entrees): Resultat {
 			const debutRel = Math.max(0.3, Math.min(b.debut_relatif, pl.duree - 1));
 			const place = pl.duree - debutRel - 0.2;
 			const entreeB = Math.max(0, Math.min(b.entree, r.duree - 0.5));
-			const longueur = Math.min(b.sortie - entreeB, place, r.duree - entreeB);
+			const longueur = Math.min(b.sortie - entreeB, place, r.duree - entreeB, 4); // un plan de coupe : 4 s au plus
 			if (longueur < 0.8) continue;
 			superpositions.push({ id: nid('s'), rush_id: r.id, debut: pl.debut + debutRel, entree: entreeB, sortie: entreeB + longueur, vitesse: 1, volume: 0, cadrage: { x: 0.5, y: 0.5, zoom: 1 }, style: b.style === 'carte' ? 'carte' : 'plein' });
 		}
 	});
 	const dureeTotale = places.length ? places[places.length - 1].debut + places[places.length - 1].duree : 0;
+
+	// Logos et images (bibliothèque) : avec retenue, jamais deux en même temps, un toutes les 8 s au plus.
+	const images: Montage['images'] = [];
+	const imagesConnues = new Set((e.images ?? []).map((x) => x.id));
+	places.forEach((pl, i) => {
+		for (const l of passages[i]?.ia?.logos ?? []) {
+			if (!imagesConnues.has(l.image_id)) continue;
+			const debut = pl.debut + Math.max(0, Math.min(Number(l.debut_relatif) || 0, pl.duree - 1));
+			const duree = Math.max(1.5, Math.min(Number(l.duree) || 3, 4, dureeTotale - debut));
+			if (duree < 1 || images.some((x) => debut < x.debut + x.duree + 8 && debut + duree > x.debut - 8)) continue;
+			const position = (POSITIONS_IMAGE as readonly string[]).includes(l.position ?? '') ? (l.position as ImageEcran['position']) : 'haut_droite';
+			images.push({ id: nid('i'), image_id: l.image_id, debut, duree, position, taille: position === 'centre' ? 0.32 : 0.18, animation: 'pop' });
+		}
+	});
 
 	// --- 4. Textes : titre, lieux
 	const textes: Texte[] = [];
@@ -461,7 +485,7 @@ export function construireMontage(e: Entrees): Resultat {
 		}
 	}
 	const langue = Object.values(e.analyses).find((a) => a.langue)?.langue ?? 'fr';
-	// Style « réseaux » (vidéo de référence de Nicolas) : 2-3 mots, gros, au milieu-bas, un mot-clé en jaune.
+	// Style de Nicolas : une ligne courte (5 mots au plus), en bas, discrète, mots-clés en jaune.
 	const modeleSt = 'reels' as const;
 	const motsCles = e.plan?.mots_cles ?? [];
 	const lignes = lignesSousTitres(places, e.analyses, 'reels', motsCles);
@@ -487,11 +511,12 @@ export function construireMontage(e: Entrees): Resultat {
 			actif: brief.sous_titres && lignesPropres.length > 0,
 			langue,
 			langue_origine: langue,
-			style: { modele: modeleSt, position: 'centre' },
+			style: { modele: modeleSt, position: 'bas' },
 			mots_cles: motsCles,
 			pistes: lignesPropres.length ? { [langue]: lignesPropres } : {}
 		},
 		musiques,
+		images,
 		look: { preset: e.plan?.look ?? brief.look },
 		parole: fusionner(parole, 0.4),
 		beats: beatsMusique.filter((b) => b <= dureeTotale)

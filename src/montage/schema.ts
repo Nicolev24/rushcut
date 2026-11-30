@@ -149,6 +149,21 @@ export const Son = z.object({
 });
 export type Son = z.infer<typeof Son>;
 
+export const POSITIONS_IMAGE = ['haut_gauche', 'haut_droite', 'bas_gauche', 'bas_droite', 'centre', 'haut'] as const;
+
+/** Logo ou image de la bibliothèque posé à l'écran (avec retenue). */
+export const ImageEcran = z.object({
+	id,
+	image_id: id,
+	debut: secondes,
+	duree: z.number().min(0.5).max(60).default(3),
+	position: z.enum(POSITIONS_IMAGE).default('haut_droite'),
+	/** Largeur en part de la largeur de l'image (0,08 à 0,6). */
+	taille: z.number().min(0.05).max(0.7).default(0.18),
+	animation: z.enum(['pop', 'fondu', 'glisse']).default('pop')
+});
+export type ImageEcran = z.infer<typeof ImageEcran>;
+
 export const Montage = z.object({
 	version: z.literal(1).default(1),
 	titre: z.string().max(120).default('Mon montage'),
@@ -160,6 +175,7 @@ export const Montage = z.object({
 	sous_titres: SousTitres.default(SousTitres.parse({})),
 	musiques: z.array(Musique).max(20).default([]),
 	sons: z.array(Son).max(100).default([]),
+	images: z.array(ImageEcran).max(60).default([]),
 	look: Look.default(Look.parse({})),
 	/** Moments de parole dans le montage (pour baisser la musique) — recalculés automatiquement. */
 	parole: z.array(z.tuple([secondes, secondes])).max(2000).default([]),

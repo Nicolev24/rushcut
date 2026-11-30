@@ -4,6 +4,7 @@ import { appel } from '../api';
 import { jetonActuel } from '../auth';
 import { Puces } from '../composants/montage/ui';
 import { Poubelle, Retour } from '../composants/Icones';
+import Logos from '../composants/Logos';
 import { duree as fDuree, taille } from '../format';
 import { analyserFichier } from '../musique/rythme';
 import { aller } from '../navigation';
@@ -86,7 +87,7 @@ export default function Musiques() {
 					<Retour />
 				</button>
 				<div className="min-w-0 flex-1">
-					<h1 className="text-2xl font-bold">Musiques</h1>
+					<h1 className="text-2xl font-bold">Musiques et logos</h1>
 					<p className="text-sm text-doux">Tes morceaux libres de droits. L’IA y choisit la musique de chaque montage.</p>
 				</div>
 			</header>
@@ -147,6 +148,7 @@ export default function Musiques() {
 					</div>
 				))}
 			</div>
+			<Logos />
 		</main>
 	);
 }

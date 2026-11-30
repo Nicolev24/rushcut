@@ -50,7 +50,8 @@ export default function TriVideos({ projetId, rushes, onChange }: { projetId: st
 
 	async function choisir(r: Rush, t: Type) {
 		const ia = r.fiche?.type ?? null;
-		const nouveau = t === ia ? null : t; // revenir au choix de l'IA
+		// Revenir au choix de l'IA… sauf si elle avait écarté cette prise : alors on la force.
+		const nouveau = t === ia && r.fiche?.choisie !== false ? null : t;
 		setLocal((l) => ({ ...l, [r.id]: nouveau ?? ia }));
 		try {
 			await api.trierRush(r.id, nouveau);
@@ -69,6 +70,7 @@ export default function TriVideos({ projetId, rushes, onChange }: { projetId: st
 				<div className="min-w-0 flex-1">
 					<h2 className="text-lg font-semibold">Tri des vidéos</h2>
 					<p className="text-sm text-doux">
+						{prets.some((r) => r.fiche?.choisie === false) && 'Les prises refaites sont comparées : une seule est gardée par scène (« ✓ »). Touche « Je parle » sur une prise écartée pour la garder à la place. '}
 						{sansFiche === prets.length
 							? 'L’IA regarde et écoute chaque vidéo : qui parle, ce qui est une explication, ce qui est une ambiance, les prises ratées.'
 							: `🎤 ${compte('parole')} où tu parles · 🎵 ${compte('ambiance')} d’ambiance · ✕ ${compte('ratee') + compte('exclu')} écartée(s). Touche un choix pour corriger.`}
@@ -103,6 +105,12 @@ export default function TriVideos({ projetId, rushes, onChange }: { projetId: st
 								</div>
 								<div className="min-w-0 flex-1">
 									<p className="truncate text-sm font-medium">{r.nom_fichier}</p>
+									{r.fiche && (actuel === 'parole' || actuel === 'ambiance') && (
+										<p className={`text-xs font-semibold ${r.fiche.choisie === false && !r.tri ? 'text-erreur' : 'text-emerald-400'}`}>
+											{r.fiche.choisie === false && !r.tri ? `✕ Pas gardée${r.fiche.probleme ? ` : ${r.fiche.probleme}` : ''}` : actuel === 'parole' ? '✓ Prise gardée' : '✓ Plan gardé'}
+											{r.fiche.scene ? <span className="font-normal text-doux"> · scène {r.fiche.scene}</span> : null}
+										</p>
+									)}
 									{r.fiche ? (
 										<p className="line-clamp-2 text-xs text-doux">
 											{r.fiche.qui_parle && actuel === 'parole' ? <b className="text-texte">{r.fiche.qui_parle} · </b> : null}

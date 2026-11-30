@@ -365,6 +365,23 @@ export function PanneauTexte({ ctx }: { ctx: Contexte }) {
 					<button className="bouton-secondaire" onClick={() => ajouter({ style: 'chapitre', texte: 'Jour 1' })}>Chapitre</button>
 				</div>
 				{ctx.montage.textes.length > 0 && <p className="text-sm text-doux">Touche un texte dans la timeline (piste jaune) pour le modifier.</p>}
+				{(ctx.montage.images ?? []).length > 0 && (
+					<div>
+						<Titre>Logos à l’écran</Titre>
+						<div className="space-y-1.5">
+							{ctx.montage.images.map((im) => (
+								<div key={im.id} className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm">
+									<span className="flex-1">
+										Logo à {im.debut.toFixed(1)} s · {im.duree.toFixed(1)} s
+									</span>
+									<button className="text-erreur underline" onClick={() => modifier((m) => ({ ...m, images: m.images.filter((x) => x.id !== im.id) }))}>
+										Retirer
+									</button>
+								</div>
+							))}
+						</div>
+					</div>
+				)}
 			</div>
 		);
 	return (

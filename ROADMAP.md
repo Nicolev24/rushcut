@@ -68,6 +68,12 @@
   sous-titres style réseaux avec mots-clés en jaune choisis par le monteur.
 - Skills du monteur dans `.claude/skills/` (dérushage, montage, sous-titres, animations).
 
+## Chaîne de montage en étapes (30 novembre 2026) 🧪 (en test)
+- Choix des prises : Claude compare toutes les vidéos (bandes-film sous-titrées), une seule prise complète par scène.
+- Découpe au mot près (sans « 1, 2, 3 », sans « c'est bon ? »), ambiance 2 à 6 s.
+- Assemblage avec les seules prises gardées ; le travail de l'IA n'est plus jamais jeté pour une valeur inconnue.
+- Sous-titres en bas et discrets ; musique sous la voix ; logos de la bibliothèque (page « Musiques et logos »).
+
 ## Limites connues (choix du 0 €)
 - En envoi complet (secours), l'original est remplacé par une version 1080p après conversion.
 - Rendu de l'export sur GitHub : environ 1 à 2 fois la durée de la vidéo en 1080p, nettement plus en 4K.

@@ -47,3 +47,15 @@ temps morts, fin) n'est jamais monté ; un même moment d'une vidéo n'apparaît
    passent son coupé avec une musique de fond, en plans de coupe (plein écran ou en carte) ou en respirations.
 Les règles de réflexion sont des **skills** dans `.claude/skills/` (derushage-monteur, monteur-video,
 sous-titres-pro, animations-montage), lues par Claude à chaque analyse et à chaque montage.
+
+## Chaîne de montage en étapes (30 novembre 2026, méthode de Nicolas)
+1. **Choix des prises** (`traitement/prises.ts`, `src/montage/prises.ts`) : Claude regarde la « bande-film » sous-titrée de
+   chaque vidéo (une image par seconde, avec les mots dits à cet instant) et compare TOUTES les vidéos ensemble :
+   scènes refaites, prise complète et la meilleure, prise arrêtée au milieu d'une phrase (signal : la voix continue jusqu'à la fin du fichier).
+2. **Découpe au mot près** : du premier vrai mot (sans « 1, 2, 3 ») au dernier, sans couper la voix ; ambiance 2 à 6 s.
+3. **Assemblage** : Claude ne reçoit QUE les prises gardées (impossible de remettre une ratée ou un doublon).
+4. **Sous-titres** en bas, discrets (une ligne de 5 mots au plus), posés sur le montage fini.
+5. **Musique** sous l'ambiance, baissée sous la voix.
+6. **Animations** : zooms d'accent, logos de la bibliothèque (page Musiques et logos) quand on en parle.
+Le travail de Claude n'est jamais jeté pour un détail (valeur inconnue = retirée), et le secours sans IA n'utilise
+lui aussi que les prises gardées.

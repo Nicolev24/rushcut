@@ -1,6 +1,6 @@
 // Analyse d'un rush (une seule fois) : plans, silences, qualité image, images clés pour Claude.
 // Fonctions de lecture des sorties FFmpeg pures et testées (tests/analyser.test.ts).
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Mesure } from '../src/montage/analyse';
 import { lancer } from './commun';
@@ -127,4 +127,42 @@ export async function planches(chemin: string, dossier: string, instants: number
 		sorties.push(sortie);
 	}
 	return sorties;
+}
+
+/**
+ * « Bande-film » d'un rush pour Claude : une image par seconde environ (16 au plus), avec le temps
+ * en haut et, en bas, les mots prononcés à cet instant (comme un film sous-titré). Claude voit ainsi
+ * ce qui se passe ET ce qui est dit au même moment.
+ */
+export async function bandeFilm(video: string, dossier: string, nom: string, duree: number, mots: { debut: number; fin: number; texte: string }[], portrait = false): Promise<string | null> {
+	const [L, H] = portrait ? [270, 480] : [480, 270];
+	const col = portrait ? 8 : 4;
+	await mkdir(dossier, { recursive: true });
+	const n = Math.max(4, Math.min(16, Math.round(duree)));
+	const instants = Array.from({ length: n }, (_, i) => Math.min(duree - 0.1, 0.15 + ((duree - 0.3) * i) / Math.max(1, n - 1)));
+	const police = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
+	const images: string[] = [];
+	for (const [i, t] of instants.entries()) {
+		const f = join(dossier, `${nom}_b${String(i).padStart(2, '0')}.jpg`);
+		const dits = mots.filter((m) => m.fin >= t - 0.7 && m.debut <= t + 0.7).map((m) => m.texte.trim()).join(' ');
+		const texte = join(dossier, `${nom}_t${i}.txt`);
+		// texte coupé en lignes courtes pour tenir dans l'image
+		const lignes = (dits || '(silence)').slice(0, 90).split(' ').reduce<string[]>((l, m) => (l.length && (l[l.length - 1] + ' ' + m).length <= (portrait ? 22 : 40) ? [...l.slice(0, -1), l[l.length - 1] + ' ' + m] : [...l, m]), []);
+		await writeFile(texte, lignes.slice(-3).join('\n'));
+		const base = `scale=${L}:${H}:force_original_aspect_ratio=decrease,pad=${L}:${H}:(ow-iw)/2:(oh-ih)/2`;
+		const dessins = `drawtext=fontfile=${police}:text='${t.toFixed(1)} s':x=8:y=8:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.65,drawtext=fontfile=${police}:textfile='${texte}':x=(w-tw)/2:y=h-th-10:fontsize=${portrait ? 16 : 19}:fontcolor=yellow:box=1:boxcolor=black@0.7:boxborderw=5`;
+		const extraire = (vf: string) => lancer('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-ss', String(t), '-i', video, '-frames:v', '1', '-vf', vf, '-q:v', '5', f]);
+		const ok = await extraire(`${base},${dessins}`)
+			.then(() => true)
+			.catch(() => extraire(base).then(() => true))
+			.catch(() => false);
+		if (ok) images.push(f);
+	}
+	if (!images.length) return null;
+	const sortie = join(dossier, `bande_${nom}.jpg`);
+	const args = ['-hide_banner', '-loglevel', 'error', '-y'];
+	for (const f of images) args.push('-i', f);
+	const filtre = images.length === 1 ? '[0:v]copy[o]' : `${images.map((_, i) => `[${i}:v]`).join('')}xstack=inputs=${images.length}:layout=${images.map((_, i) => `${(i % col) * L}_${Math.floor(i / col) * H}`).join('|')}:fill=black[o]`;
+	args.push('-filter_complex', filtre, '-map', '[o]', '-frames:v', '1', '-q:v', '4', sortie);
+	return lancer('ffmpeg', args).then(() => sortie).catch(() => null);
 }

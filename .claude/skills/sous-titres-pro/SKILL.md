@@ -1,6 +1,6 @@
 ---
 name: sous-titres-pro
-description: Sous-titres attirants et professionnels façon réseaux - 2-3 mots, gros, au milieu-bas, mots-clés en couleur. Sert à choisir les mots-clés à mettre en valeur.
+description: Sous-titres pros et discrets - une ligne courte en bas de l'image, calée sur la voix, mots-clés en couleur. Sert à choisir les mots-clés à mettre en valeur.
 ---
 
 # Sous-titres attirants et pros
@@ -8,10 +8,11 @@ description: Sous-titres attirants et professionnels façon réseaux - 2-3 mots,
 La plupart des vidéos courtes sont regardées **sans le son** : les sous-titres portent le message.
 Le découpage et l'animation sont faits automatiquement par l'app ; **ton rôle est de choisir les mots-clés**.
 
-## Le style (référence de Nicolas)
-- 2 à 3 mots par ligne, jamais plus de ~20 caractères ; une seule ligne à la fois.
-- Gros (environ 8 % de la hauteur de l'image), police grasse sans empattement, blanc avec un contour noir fin et une ombre douce.
-- Placés au milieu-bas de l'image (vers 58 % de la hauteur) : visibles, loin des boutons des réseaux sociaux (bas et droite de l'écran).
+## Le style (choix de Nicolas, 30 novembre 2026)
+- Une seule ligne courte à la fois : 5 mots au plus, ~30 caractères.
+- **En bas de l'image et pas trop gros** (environ 5 % de la hauteur) : ils ne doivent pas prendre de place ni cacher l'image. En vertical, juste au-dessus de la zone des boutons des réseaux sociaux.
+- Police grasse sans empattement, blanc avec un contour noir fin et une ombre douce.
+- Les sous-titres sont posés EN DERNIER, sur le montage terminé, exactement sur la voix gardée.
 - Chaque ligne apparaît avec un petit « pop » (léger agrandissement), calée exactement sur la voix.
 - Pas de ponctuation finale, pas d'emoji, pas de majuscules partout.
 

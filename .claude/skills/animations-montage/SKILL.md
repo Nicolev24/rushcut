@@ -19,6 +19,13 @@ sur une phrase importante, puis revient au cadre normal sur la phrase suivante :
 - `carte` : le plan apparaît en vignette arrondie dans le haut de l'image, au-dessus du visage, avec une ombre — on voit en même temps la personne qui parle et ce qu'elle montre (comme une capture ou un exemple). Idéal pour une vidéo verticale face caméra quand il dit « regardez », « par exemple », « voilà le résultat ».
 - Un plan de coupe dure 1,5 à 4 s. Jamais deux plans de coupe collés : on revient au visage entre les deux.
 
+## Logos (« logos » d'un passage)
+Nicolas a une bibliothèque de logos (ex. « Proximus+ »). Montre un logo :
+- quand il prononce le nom de la marque ou du produit (debut_relatif = juste au moment où il le dit, d'après le texte du passage) ;
+- ou une seule fois au début (présentation) ou à la fin (signature).
+- 2 à 3 s, dans un coin (haut_droite par défaut), au centre seulement pour une présentation ou une fin.
+- Jamais plus d'un logo toutes les 10 s, jamais sur un plan où il gênerait (visage, texte).
+
 ## Titres et textes
 - Un titre court au début au maximum (2 à 5 mots, factuel). Ensuite, rien d'autre que les sous-titres, sauf une information vraiment utile (un nom de lieu en vlog, un prix, une étape « 1. », « 2. »).
 - Jamais de texte qui répète ce qui est dit dans les sous-titres.

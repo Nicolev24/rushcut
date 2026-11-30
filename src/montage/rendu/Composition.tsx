@@ -1,9 +1,9 @@
 // La vidéo elle-même, dessinée par Remotion à partir du fichier de montage.
 // Même code pour l'aperçu dans l'app (Player) et pour l'export final (rendu sur GitHub).
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { AbsoluteFill, Audio, Freeze, OffthreadVideo, Sequence, continueRender, delayRender, interpolate, random, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Audio, Freeze, Img, OffthreadVideo, Sequence, continueRender, delayRender, interpolate, random, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { placer, volumeMusique, enImages } from '../plan';
-import type { Clip, Effet, LigneSousTitre, Montage, Superposition, Texte, Transition } from '../schema';
+import type { Clip, Effet, ImageEcran, LigneSousTitre, Montage, Superposition, Texte, Transition } from '../schema';
 import { renduLook } from './looks';
 import { chargerPolices, famille } from './polices';
 
@@ -372,17 +372,21 @@ export function ligneEnValeur(texte: string, index: number): boolean {
 /** Style « réseaux » (vidéo de référence) : 2-3 mots, gros, gras, au milieu-bas, petit « pop » d'apparition. */
 function SousTitreReels({ ligne, enValeur, t, s, u }: { ligne: LigneSousTitre; enValeur: boolean; t: number; s: Montage['sous_titres']['style']; u: number }) {
 	const { height, width } = useVideoConfig();
-	const taille = Math.min(width, height) * 0.085 * s.taille;
+	// En bas (style par défaut) : discret, ne prend pas de place ; au centre : gros, façon réseaux.
+	const bas = s.position === 'bas';
+	const taille = Math.min(width, height) * (bas ? 0.052 : 0.085) * s.taille;
 	const pop = interpolate(t - ligne.debut, [0, 0.12], [0.86, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
 	const couleur = enValeur ? s.surlignage : s.couleur;
-	const haut = s.position === 'haut' ? 0.16 : s.position === 'bas' ? 0.74 : 0.58;
+	const haut = s.position === 'haut' ? 0.16 : 0.58;
+	// En vertical, on reste au-dessus des boutons des réseaux sociaux (bas de l'écran).
+	const marge = bas ? height * (height > width ? 0.15 : 0.065) : 0;
 	return (
-		<AbsoluteFill style={{ alignItems: 'center', justifyContent: 'flex-start', paddingTop: height * haut, paddingLeft: 40 * u, paddingRight: 40 * u }}>
+		<AbsoluteFill style={{ alignItems: 'center', justifyContent: bas ? 'flex-end' : 'flex-start', paddingTop: bas ? 0 : height * haut, paddingBottom: marge, paddingLeft: 40 * u, paddingRight: 40 * u }}>
 			<div
 				style={{
 					fontFamily: famille(s.police),
 					fontSize: taille,
-					fontWeight: 800,
+					fontWeight: bas ? 700 : 800,
 					letterSpacing: '-0.01em',
 					color: couleur,
 					textAlign: 'center',
@@ -396,6 +400,35 @@ function SousTitreReels({ ligne, enValeur, t, s, u }: { ligne: LigneSousTitre; e
 			>
 				{ligne.texte.replace(/[.,;:…]+$/, '')}
 			</div>
+		</AbsoluteFill>
+	);
+}
+
+// ------------------------------------------------------------------ logos et images
+
+/** Logo à l'écran : arrive avec un petit rebond, repart en fondu, ombre douce. */
+function ImageVue({ im, url }: { im: ImageEcran; url: string }) {
+	const frame = useCurrentFrame();
+	const { fps, width, height } = useVideoConfig();
+	const fin = im.duree * fps;
+	const arrivee = im.animation === 'fondu' ? interpolate(frame, [0, 0.3 * fps], [0, 1], { extrapolateRight: 'clamp' }) : spring({ frame, fps, config: { damping: 14, stiffness: 180 } });
+	const depart = interpolate(frame, [fin - 0.3 * fps, fin], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+	const marge = Math.min(width, height) * 0.05;
+	const p = im.position;
+	const style: CSSProperties = {
+		position: 'absolute',
+		width: width * im.taille,
+		top: p.startsWith('haut') ? marge : p === 'centre' ? '50%' : undefined,
+		bottom: p.startsWith('bas') ? marge + height * 0.12 : undefined,
+		left: p.endsWith('gauche') ? marge : p === 'centre' || p === 'haut' ? '50%' : undefined,
+		right: p.endsWith('droite') ? marge : undefined,
+		transform: `${p === 'centre' ? 'translate(-50%, -50%) ' : p === 'haut' ? 'translateX(-50%) ' : ''}${im.animation === 'glisse' ? `translateY(${(1 - arrivee) * 30}px)` : `scale(${0.6 + 0.4 * arrivee})`}`,
+		opacity: Math.min(1, arrivee * 1.3) * depart,
+		filter: 'drop-shadow(0 6px 18px rgba(0,0,0,0.45))'
+	};
+	return (
+		<AbsoluteFill>
+			<Img src={url} style={style} />
 		</AbsoluteFill>
 	);
 }
@@ -444,6 +477,13 @@ export function MontageVideo({ montage, medias, audios, apercu }: ProprietesMont
 					<BlocTexte t={t} langue={montage.sous_titres.langue} largeur={width} />
 				</Sequence>
 			))}
+			{(montage.images ?? []).map((im) =>
+				audios[im.image_id] ? (
+					<Sequence key={im.id} from={enImages(im.debut, fps)} durationInFrames={Math.max(1, enImages(im.duree, fps))}>
+						<ImageVue im={im} url={adresse(audios[im.image_id])} />
+					</Sequence>
+				) : null
+			)}
 			{montage.sous_titres.actif && <SousTitresVue montage={montage} largeur={width} />}
 			{montage.sons.map((v) =>
 				audios[v.son_id] ? (
