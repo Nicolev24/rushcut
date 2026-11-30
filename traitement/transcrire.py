@@ -70,15 +70,20 @@ def transcrire_un(modele: WhisperModel, audio: np.ndarray, langue: str, vad: boo
 
 def activite_vocale(audio: np.ndarray, taux: int = 16000) -> list:
     """Moments où le son est fort (voix au micro) d'après le volume, même si la transcription
-    n'a rien compris. Trames de 0,1 s ; seuil = bruit de fond + 12 dB (au moins -45 dBFS)."""
+    n'a rien compris. Trames de 0,1 s. Le seuil se règle sur le bruit de fond (5 % les plus
+    calmes) ET sur la voix (5 % les plus forts) : quand on parle presque toute la prise, l'ancien
+    seuil (bruit de fond pris trop haut) ne voyait plus la voix."""
     pas = taux // 10
     n = len(audio) // pas
     if n < 3:
         return []
     trames = audio[: n * pas].reshape(n, pas)
     db = 20 * np.log10(np.sqrt((trames ** 2).mean(axis=1)) + 1e-9)
-    fond = float(np.percentile(db, 20))
-    seuil = max(-45.0, fond + 12.0)
+    fond = float(np.percentile(db, 5))
+    fort = float(np.percentile(db, 95))
+    if fort - fond < 8:  # aucun écart net : silence ou bruit constant
+        return []
+    seuil = max(-50.0, min(fond + 10.0, fort - 18.0))
     actif = db > seuil
     zones, debut = [], None
     for i, a in enumerate(actif):
@@ -91,7 +96,7 @@ def activite_vocale(audio: np.ndarray, taux: int = 16000) -> list:
         zones.append([debut, n])
     fusion = []
     for a, b in zones:
-        if fusion and a - fusion[-1][1] <= 4:  # trous de moins de 0,4 s
+        if fusion and a - fusion[-1][1] <= 8:  # respirations de moins de 0,8 s : on parle encore
             fusion[-1][1] = b
         else:
             fusion.append([a, b])

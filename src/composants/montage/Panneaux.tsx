@@ -56,7 +56,7 @@ export const NOMS_EFFETS: Record<string, string> = { zoom_avant: 'Zoom avant', z
 const NOMS_STYLES: Record<string, string> = { titre: 'Titre', lieu: 'Lieu', date: 'Date', legende: 'Légende', gros: 'Gros texte', chapitre: 'Chapitre' };
 const NOMS_ANIM: Record<string, string> = { aucune: 'Aucune', fondu: 'Fondu', glisse: 'Glisse', pop: 'Pop', machine: 'Machine à écrire', zoom: 'Zoom' };
 const NOMS_POS: Record<string, string> = { haut: 'Haut', centre: 'Centre', bas: 'Bas' };
-const NOMS_ST: Record<string, string> = { classique: 'Classique', karaoke: 'Mot par mot (TikTok)', gros_centre: 'Gros centré', encadre: 'Encadré' };
+const NOMS_ST: Record<string, string> = { classique: 'Classique', karaoke: 'Mot par mot (TikTok)', gros_centre: 'Gros centré', encadre: 'Encadré', reels: 'Réseaux (2-3 mots)' };
 const NOMS_FORMATS: Record<Format, string> = { '16:9': '16:9', '9:16': '9:16', '1:1': '1:1', '4:5': '4:5' };
 
 const pct = (v: number) => `${Math.round(v * 100)} %`;

@@ -29,3 +29,10 @@ Avant que l'IA choisisse, chaque vidéo est découpée en passages numérotés, 
 - Règle des 30°, jump cuts, continuité : Wikipedia, No Film School, Videomaker, Adobe.
 - Vlogs : No Film School (techniques de montage voyage), Vimeo (J-cut / L-cut), guides de rythme de vlog (Splice).
 - Vidéos courtes et LinkedIn : Descript, Contently, DashSocial, guides d'accroche.
+
+## Style de référence de Nicolas (30 novembre 2026)
+Vidéo « face caméra » façon réseaux : la voix ne s'arrête jamais (chaque prise parlée est gardée en entier,
+du premier au dernier mot), coupes franches et serrées entre les prises, plans d'illustration posés
+par-dessus la voix, sous-titres de 2-3 mots au milieu-bas de l'image avec un mot-clé en jaune de temps en temps.
+Une seule bonne prise par partie du texte ; tout ce qui entoure la parole dans une prise (mise en place,
+temps morts, fin) n'est jamais monté ; un même moment d'une vidéo n'apparaît jamais deux fois.

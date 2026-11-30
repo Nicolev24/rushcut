@@ -2,11 +2,12 @@
 // Fonctionne SANS IA (règles) ; si l'IA a proposé une sélection de passages (PlanIA), elle est
 // utilisée à la place du choix automatique. Fonction pure, testée dans tests/auto.test.ts.
 import type { AnalyseRush, Phrase } from './analyse';
-import { HESITATIONS, qualiteA } from './analyse';
+import { HESITATIONS, parleEntre, qualiteA, zonesParole } from './analyse';
 import { longueurPlan, type Brief } from './brief';
 import { affinerPassage } from './affiner';
 import { gardeFous } from './gardefous';
 import { caleSurBeat, fusionner, placer } from './plan';
+import { sansChevauchement } from './derushage';
 import {
 	Montage,
 	type Clip,
@@ -211,10 +212,10 @@ function choisirMusique(musiques: InfoMusique[], brief: Brief): { choix: InfoMus
 function lignesSousTitres(
 	places: ReturnType<typeof placer>,
 	analyses: Record<string, AnalyseRush>,
-	modele: 'court' | 'long'
+	modele: 'court' | 'long' | 'reels'
 ): LigneSousTitre[] {
-	const maxMots = modele === 'court' ? 4 : 9;
-	const maxCar = modele === 'court' ? 24 : 42;
+	const maxMots = modele === 'reels' ? 3 : modele === 'court' ? 4 : 9;
+	const maxCar = modele === 'reels' ? 20 : modele === 'court' ? 24 : 42;
 	const lignes: LigneSousTitre[] = [];
 	for (const p of places) {
 		const a = analyses[p.clip.rush_id];
@@ -268,8 +269,9 @@ export function construireMontage(e: Entrees): Resultat {
 			// Garde-fous de monteur : jamais de coupe dans un mot ni de phrase coupée net.
 			const af = affinerPassage(p.entree, p.sortie, e.analyses[r.id], r.duree);
 			if (!af) continue;
-			const parle = (e.analyses[r.id]?.phrases ?? []).some((ph) => ph.fin > af.entree + 0.2 && ph.debut < af.sortie - 0.2);
-			passages.push({ rush: r, entree: af.entree, sortie: af.sortie, score: 1, parole: p.son ? p.son === 'normal' && parle : parle, ia: p });
+			const parle = parleEntre(e.analyses[r.id], af.entree, af.sortie);
+			// Si on parle dans ce passage, le son reste TOUJOURS (même si l'IA a dit « ambiance » ou « muet »).
+			passages.push({ rush: r, entree: af.entree, sortie: af.sortie, score: 1, parole: parle, ia: parle && p.son && p.son !== 'normal' ? { ...p, son: 'normal' } : p });
 		}
 	}
 	// Deux phrases qui se suivent dans la même prise = un seul plan (pas de micro-coupe inutile).
@@ -286,6 +288,8 @@ export function construireMontage(e: Entrees): Resultat {
 		acc.push({ ...p });
 		return acc;
 	}, []);
+	// Jamais deux fois le même moment d'une vidéo.
+	passages = sansChevauchement(passages.map((p) => ({ ...p, rush_id: p.rush.id }))).map(({ rush_id: _r, ...p }) => p);
 	const parIA = passages.length > 0;
 	let candidats: Candidat[] = [];
 	if (!parIA) {
@@ -399,15 +403,16 @@ export function construireMontage(e: Entrees): Resultat {
 	for (const p of places) {
 		const a = e.analyses[p.clip.rush_id];
 		if (!a || p.clip.volume === 0) continue;
-		for (const ph of a.phrases) {
-			const debut = Math.max(ph.debut, p.clip.entree);
-			const fin = Math.min(ph.fin, p.clip.sortie);
+		for (const [pd, pf] of zonesParole(a)) {
+			const debut = Math.max(pd, p.clip.entree);
+			const fin = Math.min(pf, p.clip.sortie);
 			if (fin - debut > 0.2) parole.push([p.debut + (debut - p.clip.entree) / p.clip.vitesse, p.debut + (fin - p.clip.entree) / p.clip.vitesse]);
 		}
 	}
 	const langue = Object.values(e.analyses).find((a) => a.langue)?.langue ?? 'fr';
-	const modeleSt = brief.format === '9:16' ? 'karaoke' : 'classique';
-	const lignes = lignesSousTitres(places, e.analyses, modeleSt === 'karaoke' ? 'court' : 'long');
+	// Style « réseaux » (vidéo de référence de Nicolas) : 2-3 mots, gros, au milieu-bas, un mot-clé en jaune.
+	const modeleSt = 'reels' as const;
+	const lignes = lignesSousTitres(places, e.analyses, 'reels');
 
 	const musiques = musiqueChoisie && dureeTotale > 1
 		? [{ id: nid('m'), musique_id: musiqueChoisie.id, debut: 0, entree: 0, duree: Math.min(dureeTotale, musiqueChoisie.duree || dureeTotale), volume: parole.length ? 0.55 : 0.8, fondu_entree: 0.8, fondu_sortie: Math.min(3, dureeTotale / 4), ducking: true, niveau_ducking: 0.22 }]
@@ -430,7 +435,7 @@ export function construireMontage(e: Entrees): Resultat {
 			actif: brief.sous_titres && lignesPropres.length > 0,
 			langue,
 			langue_origine: langue,
-			style: { modele: modeleSt === 'karaoke' ? 'karaoke' : 'classique', position: brief.format === '9:16' ? 'centre' : 'bas' },
+			style: { modele: modeleSt, position: 'centre' },
 			pistes: lignesPropres.length ? { [langue]: lignesPropres } : {}
 		},
 		musiques,
@@ -465,15 +470,15 @@ export function rafraichirParole(montage: Montage, analyses: Record<string, Anal
 	for (const p of places) {
 		const a = analyses[p.clip.rush_id];
 		if (!a || p.clip.volume === 0) continue;
-		for (const ph of a.phrases) {
-			const debut = Math.max(ph.debut, p.clip.entree);
-			const fin = Math.min(ph.fin, p.clip.sortie);
+		for (const [pd, pf] of zonesParole(a)) {
+			const debut = Math.max(pd, p.clip.entree);
+			const fin = Math.min(pf, p.clip.sortie);
 			if (fin - debut > 0.2) parole.push([p.debut + (debut - p.clip.entree) / p.clip.vitesse, p.debut + (fin - p.clip.entree) / p.clip.vitesse]);
 		}
 	}
 	const st = montage.sous_titres;
 	const origine = st.langue_origine || 'fr';
-	const lignes = lignesSousTitres(places, analyses, st.style.modele === 'karaoke' || st.style.modele === 'gros_centre' ? 'court' : 'long');
+	const lignes = lignesSousTitres(places, analyses, st.style.modele === 'reels' ? 'reels' : st.style.modele === 'karaoke' || st.style.modele === 'gros_centre' ? 'court' : 'long');
 	const pistes = plansChanges ? { [origine]: lignes } : { ...st.pistes, [origine]: lignes };
 	return Montage.parse({ ...montage, parole: fusionner(parole, 0.4), sous_titres: { ...st, pistes, langue: pistes[st.langue] ? st.langue : origine } });
 }

@@ -21,7 +21,7 @@ const GEN = process.env.GENERATION_ID ?? '';
 if (!/^[a-z0-9]+$/.test(GEN)) throw new Error('generation_id invalide');
 verifierApi();
 const DOSSIER = process.env.DOSSIER_TRAVAIL ?? '/tmp/rushcut-montage';
-const VERSION_ANALYSE = 5; // 2 : grosseur de plan et mouvement ; 3 : transcription refaite ; 4 : activité vocale ; 5 : images relues (Sonnet, mise en place)
+const VERSION_ANALYSE = 6; // 2 : grosseur de plan et mouvement ; 3 : transcription refaite ; 4 : activité vocale ; 5 : images relues (Sonnet, mise en place) ; 6 : activité vocale mieux réglée
 
 interface RushServeur {
 	id: string;
@@ -166,7 +166,7 @@ async function analyserRush(r: RushServeur, dossier: string, wav: Map<string, st
 	const duree = r.metadonnees?.duree ?? ancienne?.duree ?? 0;
 	const im = await imagesEtMesures(r, dossier, duree);
 	// Son : on garde la transcription déjà faite, sinon on prépare le son pour Whisper.
-	if ((!ancienne?.phrases.length || ancienne.version < 4) && r.metadonnees?.son !== false) {
+	if ((!ancienne?.phrases.length || ancienne.version < 6) && r.metadonnees?.son !== false) {
 		const wavF = join(dossier, `${r.id}.wav`);
 		const source = im.video ?? (r.audio ? join(dossier, `${r.id}-son.m4a`) : null);
 		if (source && !im.video && r.audio) await telecharger(r.audio, source);

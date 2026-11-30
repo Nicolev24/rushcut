@@ -565,6 +565,8 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 					mots_par_phrase: analyse ? (analyse.phrases ?? []).map((p: any) => String(p.texte ?? '').split(/\s+/).length) : null,
 					phrases: analyse ? (analyse.phrases ?? []).map((p: any) => [p.debut, p.fin, (p.mots ?? []).length]) : null,
 					langue: analyse?.langue ?? null,
+					version: analyse?.version ?? null,
+					activite: analyse ? (analyse.activite ?? []) : null,
 					vision: analyse?.vision ?? null,
 					moments: analyse ? (analyse.moments ?? []).length : null
 				});

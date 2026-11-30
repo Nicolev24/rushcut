@@ -283,6 +283,7 @@ function SousTitresVue({ montage, largeur }: { montage: Montage; largeur: number
 	if (!ligne) return null;
 	const s = st.style;
 	const u = largeur / 1080;
+	if (s.modele === 'reels') return <SousTitreReels ligne={ligne} index={lignes.indexOf(ligne)} t={t} s={s} u={u} />;
 	const police = famille(s.police);
 	const base = (s.modele === 'gros_centre' ? 76 : s.modele === 'karaoke' ? 64 : 46) * s.taille * u;
 	const contour = s.contour ? `${Math.max(2, base * 0.07)}px` : '0';
@@ -317,6 +318,44 @@ function SousTitresVue({ montage, largeur }: { montage: Montage; largeur: number
 	return (
 		<AbsoluteFill style={{ alignItems: 'center', justifyContent: justif, padding: `${110 * u}px ${40 * u}px` }}>
 			<div style={style}>{contenu}</div>
+		</AbsoluteFill>
+	);
+}
+
+/** Mot-clé à mettre en couleur : un mot long et parlant, environ une ligne sur trois. */
+const VIDES = /^(parce|comme|alors|quand|toujours|vraiment|beaucoup|maintenant|aujourd|quelque|because|really|actually)/i;
+export function ligneEnValeur(texte: string, index: number): boolean {
+	if (index % 3 !== 1) return false;
+	return texte.split(/\s+/).some((m) => m.replace(/[^\p{L}]/gu, '').length >= 7 && !VIDES.test(m));
+}
+
+/** Style « réseaux » (vidéo de référence) : 2-3 mots, gros, gras, au milieu-bas, petit « pop » d'apparition. */
+function SousTitreReels({ ligne, index, t, s, u }: { ligne: LigneSousTitre; index: number; t: number; s: Montage['sous_titres']['style']; u: number }) {
+	const { height, width } = useVideoConfig();
+	const taille = Math.min(width, height) * 0.085 * s.taille;
+	const pop = interpolate(t - ligne.debut, [0, 0.12], [0.86, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+	const couleur = ligneEnValeur(ligne.texte, index) ? s.surlignage : s.couleur;
+	const haut = s.position === 'haut' ? 0.16 : s.position === 'bas' ? 0.74 : 0.58;
+	return (
+		<AbsoluteFill style={{ alignItems: 'center', justifyContent: 'flex-start', paddingTop: height * haut, paddingLeft: 40 * u, paddingRight: 40 * u }}>
+			<div
+				style={{
+					fontFamily: famille(s.police),
+					fontSize: taille,
+					fontWeight: 800,
+					letterSpacing: '-0.01em',
+					color: couleur,
+					textAlign: 'center',
+					lineHeight: 1.05,
+					maxWidth: '92%',
+					transform: `scale(${pop})`,
+					WebkitTextStroke: s.contour ? `${Math.max(1.5, taille * 0.035)}px rgba(0,0,0,0.85)` : undefined,
+					paintOrder: 'stroke fill',
+					textShadow: '0 3px 14px rgba(0,0,0,0.6), 0 1px 3px rgba(0,0,0,0.7)'
+				}}
+			>
+				{ligne.texte.replace(/[.,;:…]+$/, '')}
+			</div>
 		</AbsoluteFill>
 	);
 }

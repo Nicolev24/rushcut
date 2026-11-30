@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AnalyseRush } from '../src/montage/analyse';
 import { construireMontage, type InfoRush } from '../src/montage/auto';
 import { Brief } from '../src/montage/brief';
-import { ajusterDuree, derusher, dureePassages, passagesDepuisChoix, planAutomatique, texteDerushage } from '../src/montage/derushage';
+import { ajusterDuree, derusher, dureePassages, passagesDepuisChoix, planAutomatique, sansChevauchement, texteDerushage } from '../src/montage/derushage';
 import { gardeFous } from '../src/montage/gardefous';
 import { dureeMontage } from '../src/montage/plan';
 import { Montage } from '../src/montage/schema';
@@ -34,7 +34,7 @@ describe('dérushage', () => {
 	});
 	it('les choix de l’IA (même mal écrits) deviennent des temps exacts ; les phrases restent entières', () => {
 		const p = cands.find((c) => c.type === 'parole')!;
-		const img = cands.find((c) => c.type === 'image' && c.duree >= 2)!;
+		const img = cands.find((c) => c.type === 'image' && c.duree >= 2 && !c.alerte)!;
 		const r = passagesDepuisChoix([{ c: p.id.toLowerCase(), entree: 2, sortie: 3 }, { c: img.id, entree: img.entree + 0.5 }, { c: 'C999' }, { c: p.id }], cands);
 		expect(r).toHaveLength(2);
 		expect(r[0].entree).toBe(p.entree);
@@ -129,5 +129,36 @@ describe('dérushage de monteur : prises, hors texte, voix', () => {
 	it('sans IA : seulement les bonnes prises', () => {
 		const p = planAutomatique(c, 60, true);
 		expect(p.every((x) => !x.candidat.alerte)).toBe(true);
+	});
+
+	it('une prise parlée reste entière : phrases et voix forment un seul bloc, le temps mort n’est jamais monté', () => {
+		const r: InfoRush[] = [{ id: 'p', nom: 'IMG_9.MOV', duree: 14, date: '2026-11-29T11:00:00Z', orientation: 'portrait', son: true }];
+		const a = {
+			p: AnalyseRush.parse({
+				rush_id: 'p',
+				duree: 14,
+				phrases: [
+					{ debut: 2, fin: 4, texte: 'Bonjour à tous les amis.', mots: [mot(2, 2.5, 'Bonjour'), mot(2.6, 4, 'amis.')] },
+					{ debut: 4.8, fin: 7, texte: 'Aujourd’hui je vous montre mon atelier.', mots: [mot(4.8, 5.5, 'Aujourd’hui'), mot(5.6, 7, 'atelier.')] }
+				],
+				// voix entendue après la dernière phrase (pas transcrite) : elle continue le bloc
+				activite: [[1.9, 4.1], [4.7, 9.5]]
+			})
+		};
+		const c = derusher(r, a, Brief.parse({}));
+		const parole = c.filter((x) => x.type === 'parole');
+		expect(parole).toHaveLength(1);
+		expect(parole[0].entree).toBeLessThanOrEqual(2);
+		expect(parole[0].sortie).toBeGreaterThanOrEqual(9.5);
+		expect(c.filter((x) => x.type === 'image').every((x) => x.alerte)).toBe(true);
+	});
+	it('jamais deux fois le même moment d’une vidéo', () => {
+		const cands = derusher(rushes, analyses, Brief.parse({ rythme: 'equilibre' }));
+		const p = cands.find((c) => c.type === 'parole' && !c.alerte)!;
+		const faux = { ...p, id: 'C500', entree: p.entree + 0.5, sortie: p.sortie + 1 };
+		const r = passagesDepuisChoix([{ c: p.id }, { c: 'C500' }], [...cands, faux]);
+		expect(r).toHaveLength(1);
+		const coupe = sansChevauchement([{ rush_id: 'x', entree: 1, sortie: 10 }, { rush_id: 'x', entree: 4, sortie: 12 }, { rush_id: 'x', entree: 2, sortie: 9 }]);
+		expect(coupe).toEqual([{ rush_id: 'x', entree: 1, sortie: 10 }, { rush_id: 'x', entree: 10, sortie: 12 }]);
 	});
 });

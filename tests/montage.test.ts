@@ -79,7 +79,8 @@ describe('montage automatique', () => {
 		const parle = r.montage.clips.find((c) => c.rush_id === 'r1' && c.entree < 6 && c.sortie > 8.5);
 		expect(parle).toBeTruthy();
 		expect(parle!.entree).toBeGreaterThan(5.3);
-		expect(r.montage.sous_titres.pistes.fr[0].texte).toBe('Bonjour, on est à Kyoto !');
+		expect(r.montage.sous_titres.pistes.fr.map((l) => l.texte).join(' ')).toBe('Bonjour, on est à Kyoto !'); // style réseaux : 2-3 mots par ligne
+		expect(r.montage.sous_titres.style.modele).toBe('reels');
 		expect(r.montage.parole.length).toBeGreaterThan(0);
 		expect(r.musique?.id).toBe('m1');
 		expect(r.alternatives.map((m) => m.id)).toEqual(['m2']);

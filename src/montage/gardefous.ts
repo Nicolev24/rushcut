@@ -1,7 +1,7 @@
 // Garde-fous appliqués à tout montage produit par l'IA (génération ou chat), avant de le donner à
 // Nicolas : le son de la parole n'est jamais coupé, les textes ne passent jamais sur les sous-titres
 // ni en double, pas d'excès d'effets. Fonction pure, testée dans tests/gardefous.test.ts.
-import type { AnalyseRush } from './analyse';
+import { parleEntre, type AnalyseRush } from './analyse';
 import { placer } from './plan';
 import type { Montage } from './schema';
 
@@ -16,7 +16,7 @@ export function gardeFous(m: Montage, analyses: Record<string, AnalyseRush>, rus
 		const a = analyses[c.rush_id];
 		const sonPresent = rushesAvecSon ? rushesAvecSon.has(c.rush_id) : true;
 		if (!sonPresent || c.gel) return { ...c, volume: c.gel ? 0 : c.volume };
-		const parle = (a?.phrases ?? []).some((p) => p.fin > c.entree + 0.15 && p.debut < c.sortie - 0.15);
+		const parle = parleEntre(a, c.entree, c.sortie);
 		let volume = Math.min(c.volume, 1.2);
 		if (parle && volume < 1) volume = 1;
 		if (!avecMusique && volume < 0.9) volume = 1;

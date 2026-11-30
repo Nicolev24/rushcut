@@ -78,3 +78,22 @@ export function plusProche<T extends { t: number }>(liste: T[], t: number): T | 
 	for (const x of liste) if (!meilleur || Math.abs(x.t - t) < Math.abs(meilleur.t - t)) meilleur = x;
 	return meilleur;
 }
+
+/** Quelqu'un parle-t-il entre e et s ? (phrases transcrites OU voix entendue au micro) */
+export function parleEntre(a: AnalyseRush | undefined, e: number, s: number): boolean {
+	if (!a) return false;
+	return a.phrases.some((p) => p.fin > e + 0.15 && p.debut < s - 0.15) || a.activite.some(([x, y]) => y > e + 0.15 && x < s - 0.15);
+}
+
+/** Moments de parole d'un rush : phrases et voix entendue, fusionnés. */
+export function zonesParole(a: AnalyseRush | undefined): [number, number][] {
+	if (!a) return [];
+	const z = [...a.phrases.map((p) => [p.debut, p.fin] as [number, number]), ...a.activite.map(([x, y]) => [x, y] as [number, number])].sort((x, y) => x[0] - y[0]);
+	const out: [number, number][] = [];
+	for (const [x, y] of z) {
+		const d = out[out.length - 1];
+		if (d && x <= d[1] + 0.3) d[1] = Math.max(d[1], y);
+		else out.push([x, y]);
+	}
+	return out;
+}

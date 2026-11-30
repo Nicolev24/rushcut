@@ -11,7 +11,7 @@ export const LOOKS = ['aucun', 'naturel', 'cinematique', 'chaud', 'voyage', 'fro
 export const STYLES_TEXTE = ['titre', 'lieu', 'date', 'legende', 'gros', 'chapitre'] as const;
 export const ANIMATIONS_TEXTE = ['aucune', 'fondu', 'glisse', 'pop', 'machine', 'zoom'] as const;
 export const POSITIONS = ['haut', 'centre', 'bas'] as const;
-export const MODELES_SOUS_TITRES = ['classique', 'karaoke', 'gros_centre', 'encadre'] as const;
+export const MODELES_SOUS_TITRES = ['classique', 'karaoke', 'gros_centre', 'encadre', 'reels'] as const;
 export const POLICES = ['Inter', 'Montserrat', 'Bebas Neue', 'Playfair Display', 'Caveat', 'Oswald'] as const;
 
 const id = z.string().min(1).max(40);
