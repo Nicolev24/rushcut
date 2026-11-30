@@ -94,6 +94,21 @@ export function decoupeAmbiance(duree: number, debut?: number, fin?: number): [n
 	return [Math.round(d * 100) / 100, Math.round(f * 100) / 100];
 }
 
+/**
+ * Un plan d'ambiance passe son coupé : si quelqu'un parle dans la partie choisie, on glisse vers
+ * la plus longue partie sans voix (2 s au moins), pour ne jamais montrer une parole muette.
+ */
+export function eviterVoix(a: AnalyseRush | undefined, duree: number, [d, f]: [number, number]): [number, number] {
+	const voix = voixDe(a);
+	if (!voix.some(([x, y]) => x < f && y > d)) return [d, f];
+	let libres: [number, number][] = [[0.2, duree - 0.2]];
+	for (const [x, y] of voix) libres = libres.flatMap(([p, q]) => (y <= p || x >= q ? [[p, q]] : ([[p, x - 0.15], [y + 0.15, q]] as [number, number][]).filter(([u, v]) => v - u > 0.1)));
+	const meilleure = libres.filter(([p, q]) => q - p >= 2).sort((u, v) => v[1] - v[0] - (u[1] - u[0]))[0];
+	if (!meilleure) return [d, f];
+	const longueur = Math.min(f - d, meilleure[1] - meilleure[0], 6);
+	return [Math.round(meilleure[0] * 100) / 100, Math.round((meilleure[0] + Math.max(2, longueur)) * 100) / 100];
+}
+
 export interface InfoPrise {
 	id: string;
 	nom: string; // R1…
@@ -123,7 +138,7 @@ export function appliquerChoix(rushes: InfoPrise[], analyses: Record<string, Ana
 			if (z) [debut, fin] = z;
 			else if (!voixDe(a).length && !tri) type = 'ambiance'; // pas un mot ni une voix : ce n'est pas une prise parlée
 		}
-		if (type === 'ambiance') [debut, fin] = decoupeAmbiance(r.duree, c?.debut ?? (avant?.debut_utile || undefined), c?.fin ?? (avant && avant.fin_utile > 0 ? avant.fin_utile : undefined));
+		if (type === 'ambiance') [debut, fin] = eviterVoix(a, r.duree, decoupeAmbiance(r.duree, c?.debut ?? (avant?.debut_utile || undefined), c?.fin ?? (avant && avant.fin_utile > 0 ? avant.fin_utile : undefined)));
 		if (type === 'ratee' || type === 'exclu') choisie = false;
 		out[r.id] = FicheRush.parse({
 			...(avant ?? {}),

@@ -81,3 +81,13 @@ describe('choix des prises et découpe', () => {
 		expect(r.montage.clips[0].volume).toBe(1);
 	});
 });
+
+describe('plans d’ambiance', () => {
+	it('une ambiance ne montre jamais quelqu’un qui parle sans le son', async () => {
+		const { eviterVoix } = await import('../src/montage/prises');
+		const a = AnalyseRush.parse({ rush_id: 'x', duree: 12, voix: [[1, 6]] });
+		const [d, f] = eviterVoix(a, 12, [2, 5]);
+		expect(d).toBeGreaterThanOrEqual(6);
+		expect(f - d).toBeGreaterThanOrEqual(2);
+	});
+});
