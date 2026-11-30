@@ -91,3 +91,17 @@ describe('plans d’ambiance', () => {
 		expect(f - d).toBeGreaterThanOrEqual(2);
 	});
 });
+
+describe('une vidéo, une fois', () => {
+	it('deux morceaux du même plan d’ambiance ne sont jamais montés tous les deux', async () => {
+		const { passagesDepuisChoix } = await import('../src/montage/derushage');
+		const base = { rush: 'R1', type: 'image' as const, score: 0.8 };
+		const cands = [
+			{ ...base, id: 'C1', rush_id: 'x', entree: 1, sortie: 4, duree: 3 },
+			{ ...base, id: 'C2', rush_id: 'x', entree: 5, sortie: 8, duree: 3 },
+			{ ...base, id: 'C3', rush_id: 'y', rush: 'R2', entree: 0, sortie: 3, duree: 3 }
+		];
+		const r = passagesDepuisChoix([{ c: 'C1' }, { c: 'C3' }, { c: 'C2' }], cands);
+		expect(r.map((p) => p.candidat.id)).toEqual(['C1', 'C3']);
+	});
+});

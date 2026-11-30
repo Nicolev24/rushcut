@@ -345,6 +345,8 @@ export function passagesDepuisChoix(choix: ChoixIA[], candidats: PassageCandidat
 		if (!c || vus.has(c.id) || c.alerte) continue;
 		// Jamais deux fois le même moment d'une vidéo (ni en plan principal, ni en plan de coupe).
 		if (out.some((p) => chevauche(p, c) || p.broll.some((b) => chevauche(b, c)))) continue;
+		// Une vidéo n'apparaît qu'une fois dans le montage (sinon le spectateur voit « deux fois le même plan »).
+		if (out.some((p) => p.rush_id === c.rush_id || p.broll.some((b) => b.rush_id === c.rush_id))) continue;
 		vus.add(c.id);
 		let entree = c.entree;
 		let sortie = c.sortie;
@@ -355,7 +357,7 @@ export function passagesDepuisChoix(choix: ChoixIA[], candidats: PassageCandidat
 		}
 		const broll = (ch.broll ?? [])
 			.map((b) => ({ b, cand: chercher(b.c, candidats) }))
-			.filter((x) => x.cand && x.cand.type === 'image' && !x.cand.alerte && x.cand.id !== c.id && !out.some((p) => chevauche(p, x.cand!) || p.broll.some((b) => chevauche(b, x.cand!))))
+			.filter((x) => x.cand && x.cand.type === 'image' && !x.cand.alerte && x.cand.rush_id !== c.rush_id && !out.some((p) => p.rush_id === x.cand!.rush_id || p.broll.some((b) => b.rush_id === x.cand!.rush_id)))
 			.map((x) => ({ rush_id: x.cand!.rush_id, entree: x.cand!.entree, sortie: x.cand!.sortie, debut_relatif: Math.max(0, Number(x.b.debut_relatif) || 0), style: x.b.style === 'carte' ? ('carte' as const) : ('plein' as const) }));
 		out.push({ rush_id: c.rush_id, entree, sortie, candidat: c, choix: ch, broll });
 	}
@@ -375,7 +377,7 @@ export function ajusterDuree(passages: PassageChoisi[], candidats: PassageCandid
 	const utilises = new Set(liste.map((p) => p.candidat.id));
 	if (dureePassages(liste) < cible * 0.85) {
 		const reste = candidats
-			.filter((c) => !utilises.has(c.id) && !c.alerte && !(c.groupe && liste.some((x) => x.candidat.groupe === c.groupe)) && !liste.some((x) => chevauche(x, c) || x.broll.some((b) => chevauche(b, c))))
+			.filter((c) => !utilises.has(c.id) && !c.alerte && !(c.groupe && liste.some((x) => x.candidat.groupe === c.groupe)) && !liste.some((x) => x.rush_id === c.rush_id || x.broll.some((b) => b.rush_id === c.rush_id)))
 			.sort((a, b) => b.score + (garderParole && b.type === 'parole' ? 0.3 : 0) - (a.score + (garderParole && a.type === 'parole' ? 0.3 : 0)));
 		for (const c of reste) {
 			if (dureePassages(liste) >= cible * 0.95) break;
@@ -404,6 +406,7 @@ export function planAutomatique(candidats: PassageCandidat[], cible: number, gar
 	for (const c of priorite) {
 		if (total >= cible) break;
 		if (total + c.duree > cible * 1.15 && total > cible * 0.6) continue;
+		if (bons.some((x) => choisis.has(x.id) && x.rush_id === c.rush_id)) continue; // une vidéo, une fois
 		choisis.add(c.id);
 		total += c.duree;
 	}
