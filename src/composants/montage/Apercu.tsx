@@ -90,6 +90,8 @@ const Apercu = forwardRef<ApercuRef, { montage: Montage; medias: Record<string, 
 						doubleClickToFullscreen
 						spaceKeyToPlayOrPause
 						bufferStateDelayInMilliseconds={300}
+						// Pistes audio débloquées au premier toucher (Safari) : le son de chaque plan passe par elles.
+						numberOfSharedAudioTags={24}
 						renderLoading={() => <div className="grid size-full place-items-center text-sm text-doux">Chargement…</div>}
 						errorFallback={() => <div className="grid size-full place-items-center p-4 text-center text-sm text-doux">L’aperçu n’a pas pu se charger. Recharge la page.</div>}
 					/>

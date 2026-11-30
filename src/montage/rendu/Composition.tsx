@@ -128,12 +128,17 @@ function Video({
 		transform: cadrage.zoom > 1 ? `scale(${cadrage.zoom})` : undefined,
 		transformOrigin: position
 	};
+	// Dans l'aperçu (iPad, iPhone), le son passe par une piste audio séparée : Safari coupe le son
+	// d'une vidéo qui démarre après le premier toucher, mais pas celui des pistes audio partagées du
+	// lecteur (débloquées une fois pour toutes au premier « lecture »).
+	const sonSepare = apercu && !gel && volume > 0;
 	const lecture = (volumeVideo: number, styleVideo: CSSProperties) => (
 		<OffthreadVideo
 			src={src}
 			trimBefore={Math.round(debutFichier * fps)}
 			playbackRate={gel ? 1 : vitesse}
-			volume={gel ? 0 : volumeVideo}
+			volume={gel || sonSepare ? 0 : volumeVideo}
+			muted={gel || sonSepare || volumeVideo === 0}
 			style={styleVideo}
 			pauseWhenBuffering={!apercu}
 			toneMapped
@@ -149,6 +154,7 @@ function Video({
 				</AbsoluteFill>
 			)}
 			<AbsoluteFill>{lecture(volume, style)}</AbsoluteFill>
+			{sonSepare && <Audio src={src} trimBefore={Math.round(debutFichier * fps)} playbackRate={vitesse} volume={volume} />}
 		</>
 	);
 	return gel ? <Freeze frame={0}>{contenu}</Freeze> : contenu;
