@@ -86,8 +86,29 @@ async function recuperer(url: string, fichier: string): Promise<string | null> {
 
 const domaine = (site: string) => site.replace(/^https?:\/\//, '').replace(/\/.*$/, '').trim();
 
-/** Logo officiel lu sur le site de la marque (image « logo » de l'en-tête, sinon icône de l'app web). */
-export async function trouverLogo(site: string, dossier: string): Promise<{ fichier: string; type: string } | null> {
+/**
+ * Logo officiel d'une marque : d'abord celui de sa page Wikipédia (logo officiel, souvent en SVG net),
+ * sinon l'image « logo » de l'en-tête de son site (qui doit porter le nom de la marque).
+ */
+export async function trouverLogo(site: string, dossier: string, marque = ''): Promise<{ fichier: string; type: string } | null> {
+	if (marque) {
+		for (const langue of ['fr', 'en', 'nl']) {
+			try {
+				const api = `https://${langue}.wikipedia.org/w/api.php?action=query&format=json&redirects=1&prop=pageimages|pageprops&piprop=original&titles=${encodeURIComponent(marque)}`;
+				const d = (await (await fetch(api, { headers: { 'user-agent': 'RushCut/1.0 (montage video personnel)' } })).json()) as { query?: { pages?: Record<string, { original?: { source: string }; pageprops?: { disambiguation?: string } }> } };
+				const pageW = Object.values(d.query?.pages ?? {})[0];
+				const src = pageW?.original?.source;
+				// Le logo d'une entreprise est en général l'image principale de sa page, avec « logo » dans le nom.
+				if (src && !pageW?.pageprops?.disambiguation && /logo/i.test(decodeURIComponent(src))) {
+					const f = join(dossier, `logo-wiki${src.endsWith('.svg') ? '.svg' : ''}`);
+					const type = await recuperer(src, f).catch(() => null);
+					if (type && /^image\//.test(type)) return { fichier: f, type };
+				}
+			} catch {
+				/* langue suivante */
+			}
+		}
+	}
 	const base = `https://${domaine(site)}`;
 	const rep = await fetch(base, { headers: NAVIGATEUR, redirect: 'follow' });
 	if (!rep.ok) return null;
@@ -97,14 +118,9 @@ export async function trouverLogo(site: string, dossier: string): Promise<{ fich
 	for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
 		const balise = m[0];
 		const src = /\bsrc=["']([^"']+)["']/i.exec(balise)?.[1];
-		if (src && /logo/i.test(balise) && !/data:/.test(src)) candidats.push(absolu(src));
+		const nomMarque = marque.toLowerCase().replace(/[^a-z0-9]/g, '');
+		if (src && /logo/i.test(balise) && !/data:/.test(src) && (!nomMarque || balise.toLowerCase().replace(/[^a-z0-9]/g, '').includes(nomMarque))) candidats.push(absolu(src));
 	}
-	for (const m of html.matchAll(/<link\b[^>]*rel=["'][^"']*(apple-touch-icon|icon)[^"']*["'][^>]*>/gi)) {
-		const href = /\bhref=["']([^"']+)["']/i.exec(m[0])?.[1];
-		if (href) candidats.push(absolu(href));
-	}
-	const og = /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i.exec(html)?.[1];
-	if (og) candidats.push(absolu(og));
 	// SVG en premier (net à toute taille), puis les grandes icônes PNG.
 	candidats.sort((a, b) => Number(/\.svg/i.test(b)) - Number(/\.svg/i.test(a)));
 	for (const [i, u] of candidats.slice(0, 6).entries()) {
@@ -117,7 +133,7 @@ export async function trouverLogo(site: string, dossier: string): Promise<{ fich
 
 /** Images officielles d'une app (App Store belge) : icône et captures d'écran. */
 export async function imagesApp(app: string, dossier: string, nombre: number): Promise<{ icone: string | null; captures: string[]; nom: string } | null> {
-	const rep = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(app)}&country=be&entity=software&limit=3`);
+	const rep = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(app)}&country=be&entity=software&limit=3&lang=fr_fr`);
 	if (!rep.ok) return null;
 	const d = (await rep.json()) as { results?: { trackName: string; artworkUrl512?: string; screenshotUrls?: string[] }[] };
 	const r = d.results?.[0];
@@ -205,6 +221,8 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 		await accepterCookies(p1);
 		let url = p1.url();
 		let el = await trouver(p1);
+		if (process.env.DEBUG_HABILLAGE)
+			console.log('repérage :', url, await p1.evaluate(`JSON.stringify({ lang: document.documentElement.lang, titre: document.title, liens: document.querySelectorAll('a').length, exemples: Array.from(document.querySelectorAll('a, button')).map((x) => (x.innerText || '').trim()).filter((t) => t && t.length < 40).slice(0, 60) })`), el);
 		// Le lien mène à une autre page (ex. « Prendre rendez-vous ») : on la suit et on y cherche le bouton.
 		if (el?.href && !el.href.startsWith('javascript') && new URL(el.href).pathname !== new URL(url).pathname) {
 			const r2 = await p1.goto(el.href, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null);
@@ -302,7 +320,7 @@ export async function habiller(m: Montage, brief: Brief, dossier: string): Promi
 				const existant = logos.find((l) => l.nom.toLowerCase().includes(nom.toLowerCase()) || nom.toLowerCase().includes(l.nom.toLowerCase()));
 				let id = existant?.id ?? null;
 				if (!id && e.site) {
-					const l = await trouverLogo(e.site, d);
+					const l = await trouverLogo(e.site, d, nom);
 					if (l) id = await envoyer(`Logo ${nom} (auto)`, l.fichier, l.type);
 				}
 				if (id) faits.push({ ...e, image_id: id });
@@ -341,7 +359,7 @@ if (process.argv[2] === '--essai') {
 	await mkdir(dossier, { recursive: true });
 	const site = process.argv[3] ?? 'proximus.be';
 	const cible = (process.argv[4] ?? 'rendez-vous').split('|');
-	const l = await trouverLogo(site, dossier).catch((e) => (console.log('logo :', (e as Error).message), null));
+	const l = await trouverLogo(site, dossier, process.argv[6] ?? 'Proximus').catch((e) => (console.log('logo :', (e as Error).message), null));
 	console.log('logo :', l ? `${l.type}, ${(await stat(l.fichier)).size} octets` : 'introuvable');
 	if (l) await writeFile(join(dossier, `logo.${l.type.includes('svg') ? 'svg' : 'png'}`), await readFile(l.fichier));
 	for (const portrait of [false, true]) {

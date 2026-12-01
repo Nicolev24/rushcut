@@ -30,6 +30,7 @@ jobs:
           SITE: ${{ inputs.site }}
           CIBLE: ${{ inputs.cible }}
           APP: ${{ inputs.app }}
+          DEBUG_HABILLAGE: "1"
         run: npx tsx traitement/habillage.ts --essai "$SITE" "$CIBLE" "$APP"
       - name: Planche d'aperçu (images du site filmé, logo, app) sur une branche temporaire
         if: always()
