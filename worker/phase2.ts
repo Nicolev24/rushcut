@@ -497,6 +497,30 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 	let p: RegExpExecArray | null;
 	const secret = () => secretDesLiens(env);
 
+	// ---- Habillage automatique : logos, captures de sites et d'apps fabriqués par le travail de montage
+	if (chemin === '/images' && m === 'GET') {
+		const l = await tous<{ id: string; nom: string; type_mime: string | null }>(env, 'select id, nom, type_mime from images');
+		return json({ images: l });
+	}
+	if (chemin === '/images' && m === 'POST') {
+		const c = (await req.json()) as { nom?: string; taille?: number; type?: string };
+		const types: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'video/mp4': 'mp4' };
+		const ext = types[c.type ?? ''];
+		const nom = (c.nom ?? '').trim().slice(0, 120);
+		if (!nom || !ext || !(Number(c.taille) > 0) || Number(c.taille) > 40 * 1024 * 1024) throw new ErreurHttp(400, 'Élément refusé.');
+		const id = nouvelId();
+		await env.DB.prepare('insert into images (id, nom, cle, type_mime, taille, cree_le) values (?, ?, ?, ?, ?, ?)').bind(id, nom, `images/${id}.${ext}`, c.type, Number(c.taille), maintenant()).run();
+		return json({ id }, 201);
+	}
+	if ((p = /^\/images\/([a-z0-9]+)\/fichier$/.exec(chemin)) && m === 'PUT') {
+		const im = await un<{ cle: string; type_mime: string | null }>(env, 'select cle, type_mime from images where id = ?', p[1]);
+		if (!im) throw new ErreurHttp(404, 'Élément introuvable.');
+		const longueur = Number(req.headers.get('content-length'));
+		if (!req.body || !(longueur > 0) || longueur > 40 * 1024 * 1024) throw new ErreurHttp(400, 'Fichier refusé.');
+		await env.FICHIERS.put(im.cle, req.body, { httpMetadata: { contentType: im.type_mime ?? 'image/png' } });
+		return json({ ok: true });
+	}
+
 	// ---- Musiques ajoutées par le travail « musiques.yml » (téléchargées par GitHub, libres de droits)
 	if (chemin === '/musiques' && m === 'GET') {
 		const l = await tous<{ id: string; nom: string }>(env, 'select id, nom from musiques');

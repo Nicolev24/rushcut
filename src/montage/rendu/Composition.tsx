@@ -3,7 +3,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { AbsoluteFill, Audio, Freeze, Img, OffthreadVideo, Sequence, continueRender, delayRender, interpolate, random, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { placer, volumeMusique, enImages } from '../plan';
-import type { Clip, Effet, ImageEcran, LigneSousTitre, Montage, Superposition, Texte, Transition } from '../schema';
+import type { Clip, Effet, Encart, ImageEcran, LigneSousTitre, Montage, Superposition, Texte, Transition } from '../schema';
 import { renduLook } from './looks';
 import { chargerPolices, famille } from './polices';
 
@@ -432,9 +432,107 @@ function ImageVue({ im, url }: { im: ImageEcran; url: string }) {
 		opacity: Math.min(1, arrivee * 1.3) * depart,
 		filter: 'drop-shadow(0 6px 18px rgba(0,0,0,0.45))'
 	};
+	if (im.cadre === 'carte') {
+		// Capture (site, app) en vignette arrondie : on voit en même temps la personne qui parle.
+		const portrait = height > width;
+		const largeur = width * (portrait ? 0.88 : 0.5);
+		const haut = height * (portrait ? 0.08 : 0.07);
+		return (
+			<AbsoluteFill style={{ alignItems: portrait ? 'center' : 'flex-end', justifyContent: 'flex-start', paddingTop: haut, paddingRight: portrait ? 0 : marge }}>
+				<div
+					style={{
+						width: largeur,
+						borderRadius: Math.min(width, height) * 0.03,
+						overflow: 'hidden',
+						background: '#fff',
+						boxShadow: '0 22px 60px rgba(0,0,0,0.5)',
+						border: `${Math.max(2, width * 0.003)}px solid rgba(255,255,255,0.95)`,
+						transform: `translateY(${(1 - arrivee) * -30}px) scale(${0.92 + 0.08 * arrivee})`,
+						opacity: Math.min(1, arrivee * 1.3) * depart
+					}}
+				>
+					{im.video ? <OffthreadVideo src={url} muted style={{ width: '100%', display: 'block' }} /> : <Img src={url} style={{ width: '100%', display: 'block' }} />}
+				</div>
+			</AbsoluteFill>
+		);
+	}
+	if (im.cadre === 'pastille') {
+		const { width: _l, ...reste } = style;
+		return (
+			<AbsoluteFill>
+				<div style={{ ...reste, width: width * im.taille, padding: width * im.taille * 0.12, background: 'rgba(255,255,255,0.96)', borderRadius: width * im.taille * 0.14, boxSizing: 'border-box', filter: 'drop-shadow(0 8px 22px rgba(0,0,0,0.35))' }}>
+					<Img src={url} style={{ width: '100%', display: 'block' }} />
+				</div>
+			</AbsoluteFill>
+		);
+	}
 	return (
 		<AbsoluteFill>
-			<Img src={url} style={style} />
+			{im.video ? <OffthreadVideo src={url} muted style={style} /> : <Img src={url} style={style} />}
+		</AbsoluteFill>
+	);
+}
+
+/**
+ * Encart « étapes » : un téléphone avec la capture de l'étape en cours, et les étapes numérotées
+ * qui apparaissent une à une (la capture suit l'étape). Sobre : fond sombre translucide, accent orange.
+ */
+function EncartVue({ e, audios }: { e: Encart; audios: Record<string, string> }) {
+	const frame = useCurrentFrame();
+	const { fps, width, height } = useVideoConfig();
+	const t = frame / fps;
+	const portrait = height > width;
+	const u = Math.min(width, height) / 1080;
+	const n = Math.max(1, e.etapes.length);
+	const parEtape = (e.duree - 0.6) / n;
+	const active = Math.min(n - 1, Math.floor(Math.max(0, t - 0.4) / parEtape));
+	const entree = spring({ frame, fps, config: { damping: 16, stiffness: 150 } });
+	const sortie = interpolate(frame, [e.duree * fps - 0.35 * fps, e.duree * fps], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+	const captures = e.captures.filter((c) => audios[c]);
+	const capture = captures.length ? captures[Math.min(captures.length - 1, active)] : null;
+	const telephoneH = (portrait ? height * 0.36 : height * 0.62);
+	const telephoneL = telephoneH * 0.48;
+	return (
+		<AbsoluteFill style={{ alignItems: portrait ? 'center' : 'flex-end', justifyContent: 'flex-start', padding: portrait ? `${height * 0.06}px 0 0` : `${height * 0.08}px ${width * 0.04}px 0 0`, opacity: sortie }}>
+			<div
+				style={{
+					display: 'flex',
+					flexDirection: portrait ? 'row' : 'row',
+					alignItems: 'center',
+					gap: 28 * u,
+					padding: 26 * u,
+					borderRadius: 34 * u,
+					background: 'rgba(15,15,20,0.78)',
+					backdropFilter: 'blur(14px)',
+					boxShadow: '0 24px 60px rgba(0,0,0,0.45)',
+					transform: `translateY(${(1 - entree) * -40}px) scale(${0.94 + 0.06 * entree})`,
+					maxWidth: portrait ? width * 0.92 : width * 0.56
+				}}
+			>
+				{capture && (
+					<div style={{ width: telephoneL, height: telephoneH, borderRadius: telephoneL * 0.14, border: `${6 * u}px solid #111`, overflow: 'hidden', background: '#000', flexShrink: 0, boxShadow: '0 0 0 2px rgba(255,255,255,0.15)' }}>
+						<Img src={adresse(audios[capture])} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top' }} />
+					</div>
+				)}
+				<div style={{ fontFamily: famille('Inter'), color: '#fff', minWidth: 0 }}>
+					{(e.titre || e.icone) && (
+						<div style={{ display: 'flex', alignItems: 'center', gap: 14 * u, marginBottom: 18 * u }}>
+							{e.icone && audios[e.icone] && <Img src={adresse(audios[e.icone])} style={{ width: 56 * u, height: 56 * u, borderRadius: 14 * u }} />}
+							{e.titre && <div style={{ fontSize: 38 * u, fontWeight: 800, lineHeight: 1.1 }}>{e.titre}</div>}
+						</div>
+					)}
+					{e.etapes.map((etape, i) => {
+						const apparition = interpolate(t, [0.3 + i * parEtape, 0.6 + i * parEtape], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+						const enCours = i === active;
+						return (
+							<div key={i} style={{ display: 'flex', alignItems: 'center', gap: 14 * u, margin: `${10 * u}px 0`, opacity: apparition * (enCours ? 1 : 0.55), transform: `translateX(${(1 - apparition) * 24}px)` }}>
+								<span style={{ width: 44 * u, height: 44 * u, borderRadius: 99, background: enCours ? '#ff5c35' : 'rgba(255,255,255,0.18)', display: 'grid', placeItems: 'center', fontSize: 24 * u, fontWeight: 800, flexShrink: 0 }}>{i + 1}</span>
+								<span style={{ fontSize: 30 * u, fontWeight: enCours ? 700 : 500, lineHeight: 1.2 }}>{etape}</span>
+							</div>
+						);
+					})}
+				</div>
+			</div>
 		</AbsoluteFill>
 	);
 }
@@ -490,6 +588,11 @@ export function MontageVideo({ montage, medias, audios, apercu }: ProprietesMont
 					</Sequence>
 				) : null
 			)}
+			{(montage.encarts ?? []).map((e) => (
+				<Sequence key={e.id} from={enImages(e.debut, fps)} durationInFrames={Math.max(1, enImages(e.duree, fps))}>
+					<EncartVue e={e} audios={audios} />
+				</Sequence>
+			))}
 			{montage.sous_titres.actif && <SousTitresVue montage={montage} largeur={width} />}
 			{montage.sons.map((v) =>
 				audios[v.son_id] ? (

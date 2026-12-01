@@ -65,7 +65,7 @@ async function principal() {
 	const audios: Record<string, string> = {};
 	for (const [id, url] of Object.entries(infos.audios)) {
 		// Les images gardent leur extension (le moteur de rendu en a besoin pour les afficher).
-		const ext = /\/[^/?]+\.(png|jpg|webp|svg)(\?|$)/i.exec(url)?.[1]?.toLowerCase();
+		const ext = /\/[^/?]+\.(png|jpg|webp|svg|mp4)(\?|$)/i.exec(url)?.[1]?.toLowerCase();
 		const nom = ext ? `a_${id}.${ext}` : `a_${id}`;
 		await telecharger(url, join(pub, nom));
 		audios[id] = nom;

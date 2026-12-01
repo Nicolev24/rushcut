@@ -160,9 +160,30 @@ export const ImageEcran = z.object({
 	position: z.enum(POSITIONS_IMAGE).default('haut_droite'),
 	/** Largeur en part de la largeur de l'image (0,08 à 0,6). */
 	taille: z.number().min(0.05).max(0.7).default(0.18),
-	animation: z.enum(['pop', 'fondu', 'glisse']).default('pop')
+	animation: z.enum(['pop', 'fondu', 'glisse']).default('pop'),
+	/** Vidéo (ex. capture animée d'un site) plutôt qu'une image fixe. */
+	video: z.boolean().default(false),
+	/** aucun : posé tel quel ; pastille : logo sur fond blanc arrondi (lisible partout) ; carte : vignette arrondie (capture de site). */
+	cadre: z.enum(['aucun', 'pastille', 'carte']).default('aucun'),
+	/** Origine : ajouté automatiquement par le monteur (habillage) ou à la main. */
+	auto: z.boolean().default(false),
+	note: z.string().max(200).optional()
 });
 export type ImageEcran = z.infer<typeof ImageEcran>;
+
+/** Encart animé « étapes » (ex. comment prendre rendez-vous dans une app), avec captures dans un téléphone. */
+export const Encart = z.object({
+	id,
+	debut: secondes,
+	duree: z.number().min(1.5).max(30).default(6),
+	titre: z.string().max(60).default(''),
+	etapes: z.array(z.string().max(60)).max(5).default([]),
+	/** Captures (images de la bibliothèque) montrées dans le téléphone, une par étape. */
+	captures: z.array(id).max(5).default([]),
+	icone: id.optional(),
+	auto: z.boolean().default(false)
+});
+export type Encart = z.infer<typeof Encart>;
 
 export const Montage = z.object({
 	version: z.literal(1).default(1),
@@ -176,6 +197,7 @@ export const Montage = z.object({
 	musiques: z.array(Musique).max(20).default([]),
 	sons: z.array(Son).max(100).default([]),
 	images: z.array(ImageEcran).max(60).default([]),
+	encarts: z.array(Encart).max(20).default([]),
 	look: Look.default(Look.parse({})),
 	/** Moments de parole dans le montage (pour baisser la musique) — recalculés automatiquement. */
 	parole: z.array(z.tuple([secondes, secondes])).max(2000).default([]),

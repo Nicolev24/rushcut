@@ -9,6 +9,7 @@ import { AnalyseRush, FicheRush, hesitationsDe, type Mesure, type Moment } from 
 import { boucheParle, dureeVoix, typeFinal, typeParRegles, voixDe } from '../src/montage/tri';
 import { construireMontage, rafraichirParole, type InfoImage, type InfoMusique, type InfoRush, type PlanIA } from '../src/montage/auto';
 import { choisirPrises } from './prises';
+import { habiller } from './habillage';
 import { Brief } from '../src/montage/brief';
 import { dureeMontage } from '../src/montage/plan';
 import { EFFETS, LOOKS, Montage, STYLES_TEXTE, TRANSITIONS, valider } from '../src/montage/schema';
@@ -602,6 +603,18 @@ async function principal() {
 		const total = cands.filter((c) => !c.alerte).reduce((t, c) => t + c.duree, 0);
 		const choisis = planAutomatique(cands, Math.min(brief.duree_cible, total), brief.garder_parole);
 		r = construireMontage({ ...entrees, plan: choisis.length ? { passages: choisis.map((p) => ({ rush_id: p.rush_id, entree: p.entree, sortie: p.sortie, son: p.candidat.ambiance ? 'muet' : p.choix.son })) } : undefined });
+	}
+	// Étape 6 : habillage automatique (logos, site filmé, étapes dans une app), décidé par Claude.
+	if (abonnementClaude() && planUtilise) {
+		await etat({ etape: 'l’IA ajoute logos et animations si utile', progression: 0.95 });
+		try {
+			const h = await habiller(r.montage, brief, join(DOSSIER, 'habillage'));
+			const vh = valider(h.montage);
+			if (vh.ok) r = { ...r, montage: vh.montage, resume: r.resume + h.resume };
+			else console.log('habillage refusé :', vh.erreurs.slice(0, 2).join(' ; '));
+		} catch (e) {
+			console.log('habillage impossible :', (e as Error).message.slice(0, 200));
+		}
 	}
 	let resume = r.resume;
 	if (!planIA || !planUtilise) resume += abonnementClaude() ? ' (L’IA n’a pas répondu : montage fait automatiquement, sans IA.)' : ' (Montage automatique sans IA : branche ton abonnement Claude pour un montage plus intelligent.)';

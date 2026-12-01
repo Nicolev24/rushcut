@@ -12,6 +12,9 @@ function skill(nom: string): string {
 /** Dérushage : la fiche de chaque rush (qui parle, parole ou ambiance, bonne prise, partie utile). */
 export const SKILL_DERUSHAGE = skill('derushage-monteur');
 
+/** Habillage automatique : logos, site filmé, étapes dans une app — décidés en lisant le montage fini. */
+export const SKILL_HABILLAGE = skill('habillage-auto');
+
 /** Le manuel complet du monteur : réflexion, sous-titres, animations. */
 export const MANUEL_MONTEUR = [skill('monteur-video'), skill('sous-titres-pro'), skill('animations-montage')].join('\n\n');
 

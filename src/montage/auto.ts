@@ -449,7 +449,7 @@ export function construireMontage(e: Entrees): Resultat {
 			const duree = Math.max(1.5, Math.min(Number(l.duree) || 3, 4, dureeTotale - debut));
 			if (duree < 1 || images.some((x) => debut < x.debut + x.duree + 8 && debut + duree > x.debut - 8)) continue;
 			const position = (POSITIONS_IMAGE as readonly string[]).includes(l.position ?? '') ? (l.position as ImageEcran['position']) : 'haut_droite';
-			images.push({ id: nid('i'), image_id: l.image_id, debut, duree, position, taille: position === 'centre' ? 0.32 : 0.18, animation: 'pop' });
+			images.push({ id: nid('i'), image_id: l.image_id, debut, duree, position, taille: position === 'centre' ? 0.32 : 0.18, animation: 'pop', video: false, cadre: 'aucun', auto: false });
 		}
 	});
 

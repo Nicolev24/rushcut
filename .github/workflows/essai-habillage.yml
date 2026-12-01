@@ -1,0 +1,39 @@
+# Essai de l'habillage automatique sur un site public : logo, capture animée du site, images d'une app.
+# Ne touche pas à l'app ; les fichiers produits sont joints au travail (pour vérification).
+name: Essai de l'habillage
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        default: proximus.be
+      cible:
+        default: Prendre rendez-vous|rendez-vous
+      app:
+        default: MyProximus
+permissions:
+  contents: read
+jobs:
+  essai:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          npm ci --no-audit --no-fund > /dev/null
+          npx playwright-core install --with-deps chromium > /dev/null
+      - env:
+          SITE: ${{ inputs.site }}
+          CIBLE: ${{ inputs.cible }}
+          APP: ${{ inputs.app }}
+        run: npx tsx traitement/habillage.ts --essai "$SITE" "$CIBLE" "$APP"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: habillage
+          path: /tmp/rushcut-habillage
+          retention-days: 3
