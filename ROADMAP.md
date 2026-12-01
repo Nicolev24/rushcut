@@ -74,6 +74,10 @@
 - Assemblage avec les seules prises gardées ; le travail de l'IA n'est plus jamais jeté pour une valeur inconnue.
 - Sous-titres en bas et discrets ; musique sous la voix ; logos de la bibliothèque (page « Musiques et logos »).
 
+## Musiques de fond (1er décembre 2026)
+- Workflow « Ajouter des musiques » (`musiques.yml`) : morceaux Mixkit sous licence gratuite (sans crédit ; vidéos en ligne,
+  réseaux, pub en ligne ; PAS télé, radio, CD/DVD, jeux vidéo), genres adaptés aux vidéos pro seulement, ajoutés à la bibliothèque.
+
 ## Limites connues (choix du 0 €)
 - En envoi complet (secours), l'original est remplacé par une version 1080p après conversion.
 - Rendu de l'export sur GitHub : environ 1 à 2 fois la durée de la vidéo en 1080p, nettement plus en 4K.
