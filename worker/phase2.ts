@@ -497,6 +497,30 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 	let p: RegExpExecArray | null;
 	const secret = () => secretDesLiens(env);
 
+	// ---- Musiques ajoutées par le travail « musiques.yml » (téléchargées par GitHub, libres de droits)
+	if (chemin === '/musiques' && m === 'GET') {
+		const l = await tous<{ nom: string }>(env, 'select nom from musiques');
+		return json({ noms: l.map((x) => x.nom) });
+	}
+	if (chemin === '/musiques' && m === 'POST') {
+		const c = (await req.json()) as { nom?: string; taille?: number; duree?: number; energie?: number; ambiances?: string[] };
+		const nom = (c.nom ?? '').trim().slice(0, 120);
+		if (!nom || !(Number(c.taille) > 0) || Number(c.taille) > MAX_DIRECT) throw new ErreurHttp(400, 'Morceau refusé.');
+		const id = nouvelId();
+		await env.DB.prepare('insert into musiques (id, nom, cle, type_mime, taille, duree, bpm, energie, ambiances, beats, cree_le) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+			.bind(id, nom, `musiques/${id}.mp3`, 'audio/mpeg', Number(c.taille), c.duree ?? null, null, c.energie ?? null, JSON.stringify((c.ambiances ?? []).slice(0, 8)), '[]', maintenant())
+			.run();
+		return json({ id }, 201);
+	}
+	if ((p = /^\/musiques\/([a-z0-9]+)\/fichier$/.exec(chemin)) && m === 'PUT') {
+		const mu = await un<{ cle: string }>(env, 'select cle from musiques where id = ?', p[1]);
+		if (!mu) throw new ErreurHttp(404, 'Morceau introuvable.');
+		const longueur = Number(req.headers.get('content-length'));
+		if (!req.body || !(longueur > 0) || longueur > MAX_DIRECT) throw new ErreurHttp(400, 'Fichier refusé.');
+		await env.FICHIERS.put(mu.cle, req.body, { httpMetadata: { contentType: 'audio/mpeg' } });
+		return json({ ok: true });
+	}
+
 	if ((p = /^\/generations\/([a-z0-9]+)$/.exec(chemin)) && m === 'GET') {
 		const g = await un<Record<string, unknown> & { projet_id: string; demande: string }>(env, 'select * from generations where id = ?', p[1]);
 		if (!g) throw new ErreurHttp(404, 'Introuvable.');
