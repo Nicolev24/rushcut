@@ -57,6 +57,7 @@ jobs:
           bash traitement/installer-ffmpeg.sh fonts-dejavu-core
           pip install -q -r traitement/requirements.txt
           npm ci --no-audit --no-fund
+          timeout 180 npx playwright-core install ffmpeg > /dev/null 2>&1 || true
       - name: Installer Claude Code (abonnement)
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

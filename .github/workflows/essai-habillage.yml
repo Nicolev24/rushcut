@@ -25,6 +25,7 @@ jobs:
       - run: |
           bash traitement/installer-ffmpeg.sh
           npm ci --no-audit --no-fund > /dev/null
+          timeout 180 npx playwright-core install ffmpeg > /dev/null 2>&1 || true
       - env:
           SITE: ${{ inputs.site }}
           CIBLE: ${{ inputs.cible }}
