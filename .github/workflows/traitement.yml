@@ -32,7 +32,7 @@ jobs:
         with:
           sparse-checkout: traitement
       - name: Installer FFmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+        run: bash traitement/installer-ffmpeg.sh
       - name: Préparer le rush
         run: node traitement/traiter-rush.mjs
       - name: Signaler l'échec à l'app

@@ -21,7 +21,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          bash traitement/installer-ffmpeg.sh
           npm ci --no-audit --no-fund > /dev/null
       - name: Ajouter
         env:

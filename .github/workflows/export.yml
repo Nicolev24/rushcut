@@ -33,7 +33,7 @@ jobs:
           cache: npm
       - name: Installer les outils
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null
+          bash traitement/installer-ffmpeg.sh fonts-noto-color-emoji
           npm ci --no-audit --no-fund
       - name: Rendu
         id: travail

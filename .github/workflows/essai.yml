@@ -22,7 +22,7 @@ jobs:
           cache-dependency-path: traitement/requirements.txt
       - name: Installer les outils
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg espeak-ng fonts-dejavu-core > /dev/null
+          bash traitement/installer-ffmpeg.sh espeak-ng fonts-dejavu-core
           pip install -q -r traitement/requirements.txt
           npm ci --no-audit --no-fund
       - name: App en local

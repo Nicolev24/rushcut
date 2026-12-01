@@ -54,7 +54,7 @@ jobs:
           [ -s ~/modeles/face_landmarker.task ] || curl -sSfL -o ~/modeles/face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task || true
       - name: Installer les outils
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
+          bash traitement/installer-ffmpeg.sh fonts-dejavu-core
           pip install -q -r traitement/requirements.txt
           npm ci --no-audit --no-fund
       - name: Installer Claude Code (abonnement)
