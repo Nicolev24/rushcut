@@ -11,7 +11,7 @@ on:
       app:
         default: MyProximus
 permissions:
-  contents: read
+  contents: write
 jobs:
   essai:
     runs-on: ubuntu-24.04
@@ -31,9 +31,11 @@ jobs:
           CIBLE: ${{ inputs.cible }}
           APP: ${{ inputs.app }}
         run: npx tsx traitement/habillage.ts --essai "$SITE" "$CIBLE" "$APP"
-      - uses: actions/upload-artifact@v4
+      - name: Planche d'aperçu (images du site filmé, logo, app) sur une branche temporaire
         if: always()
-        with:
-          name: habillage
-          path: /tmp/rushcut-habillage
-          retention-days: 3
+        run: |
+          D=/tmp/rushcut-habillage; mkdir -p apercu
+          for f in paysage portrait; do [ -f $D/$f/site.mp4 ] && ffmpeg -v error -y -i $D/$f/site.mp4 -vf "fps=1.5,scale=480:-2,tile=4x2" -frames:v 1 apercu/site-$f.jpg; done
+          cp $D/logo.* apercu/ 2>/dev/null || true; cp $D/icone.jpg $D/capture0.jpg apercu/ 2>/dev/null || true
+          git config user.name "rushcut-essai"; git config user.email "actions@users.noreply.github.com"
+          git checkout -q --orphan essai-habillage-apercu && git rm -rq --cached . && git add apercu && git commit -qm "aperçu de l'essai d'habillage" && git push -qf origin essai-habillage-apercu

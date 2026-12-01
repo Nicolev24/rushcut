@@ -168,14 +168,26 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 			if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') return;
 			const t = norm(el.innerText || el.getAttribute('aria-label') || '');
 			if (!t || t.length > 80) return;
-			const score = mots.reduce((s, m) => s + (t.includes(m) ? 10 + m.length : 0), 0) + (el.tagName === 'A' || el.tagName === 'BUTTON' ? 2 : 0);
-			if (score > 0 && (!best || score > best.score)) best = { i, score, href: el.href || null };
+			const trouve = mots.reduce((s, m) => s + (t.includes(m) ? 10 + m.length : 0), 0);
+			if (!trouve) return;
+			const score = trouve + (el.tagName === 'A' || el.tagName === 'BUTTON' ? 2 : 0) - t.length / 40;
+			if (!best || score > best.score) best = { i, score, href: el.href || null };
 		});
 		if (!best) return null;
 		els.forEach((el) => el.removeAttribute('data-rushcut'));
 		els[best.i].setAttribute('data-rushcut', 'cible');
 		return { href: best.href, texte: (els[best.i].innerText || '').trim().slice(0, 60) };
 	}`;
+	// Le site s'ouvre parfois dans une autre langue : on passe en français si un lien le permet.
+	const enFrancais = async (p: import('playwright-core').Page) => {
+		const lang = String(await p.evaluate('document.documentElement.lang || ""')).toLowerCase();
+		if (lang.startsWith('fr')) return;
+		const href = (await p.evaluate(`(() => { const a = document.querySelector('a[hreflang^="fr"], link[rel="alternate"][hreflang^="fr"]') || Array.from(document.querySelectorAll('a')).find((x) => /^(fr|français|francais)$/i.test((x.innerText || '').trim())); return a ? a.href : null; })()`)) as string | null;
+		if (href) {
+			await p.goto(href, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null);
+			await p.waitForTimeout(2000);
+		}
+	};
 	const trouver = async (p: import('playwright-core').Page) => (await p.evaluate(`(${SCRIPT_TROUVER})(${JSON.stringify(mots)})`)) as { href: string | null; texte: string } | null;
 	try {
 		// 1) Repérage (sans filmer) : la bonne page et l'élément à montrer.
@@ -188,6 +200,8 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 			return null;
 		}
 		await p1.waitForTimeout(2500);
+		await accepterCookies(p1);
+		await enFrancais(p1);
 		await accepterCookies(p1);
 		let url = p1.url();
 		let el = await trouver(p1);
