@@ -157,25 +157,26 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 		}
 	};
 	// Repère l'élément le plus pertinent dont le texte contient un des mots visés.
-	const trouver = async (p: import('playwright-core').Page) =>
-		p.evaluate((mots: string[]) => {
-			const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
-			const els = Array.from(document.querySelectorAll('a, button, [role=button], h1, h2, h3')) as HTMLElement[];
-			let best: { i: number; score: number; href: string | null } | null = null;
-			els.forEach((el, i) => {
-				const r = el.getBoundingClientRect();
-				if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') return;
-				const t = norm(el.innerText || el.getAttribute('aria-label') || '');
-				if (!t || t.length > 80) return;
-				const score = mots.reduce((s, m) => s + (t.includes(m) ? 10 + m.length : 0), 0) + (el.tagName === 'A' || el.tagName === 'BUTTON' ? 2 : 0);
-				if (score > 0 && (!best || score > best.score)) best = { i, score, href: (el as HTMLAnchorElement).href || null };
-			});
-			if (!best) return null;
-			const b = best as { i: number; score: number; href: string | null };
-			els.forEach((el) => el.removeAttribute('data-rushcut'));
-			els[b.i].setAttribute('data-rushcut', 'cible');
-			return { href: b.href, texte: (els[b.i].innerText || '').trim().slice(0, 60) };
-		}, mots);
+	// Code exécuté DANS la page : écrit en texte (l'outil qui lance TypeScript ajoute sinon des fonctions
+	// d'aide que la page ne connaît pas).
+	const SCRIPT_TROUVER = `(mots) => {
+		const norm = (t) => t.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim();
+		const els = Array.from(document.querySelectorAll('a, button, [role=button], h1, h2, h3'));
+		let best = null;
+		els.forEach((el, i) => {
+			const r = el.getBoundingClientRect();
+			if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') return;
+			const t = norm(el.innerText || el.getAttribute('aria-label') || '');
+			if (!t || t.length > 80) return;
+			const score = mots.reduce((s, m) => s + (t.includes(m) ? 10 + m.length : 0), 0) + (el.tagName === 'A' || el.tagName === 'BUTTON' ? 2 : 0);
+			if (score > 0 && (!best || score > best.score)) best = { i, score, href: el.href || null };
+		});
+		if (!best) return null;
+		els.forEach((el) => el.removeAttribute('data-rushcut'));
+		els[best.i].setAttribute('data-rushcut', 'cible');
+		return { href: best.href, texte: (els[best.i].innerText || '').trim().slice(0, 60) };
+	}`;
+	const trouver = async (p: import('playwright-core').Page) => (await p.evaluate(`(${SCRIPT_TROUVER})(${JSON.stringify(mots)})`)) as { href: string | null; texte: string } | null;
 	try {
 		// 1) Repérage (sans filmer) : la bonne page et l'élément à montrer.
 		const ctx1 = await navigateur.newContext(contexte);
@@ -213,40 +214,40 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 		await accepterCookies(p2);
 		const trouve = await trouver(p2);
 		const debutDemo = (Date.now() - debutFilm) / 1000;
-		await p2.evaluate(() => window.scrollTo({ top: 0 }));
+		await p2.evaluate('window.scrollTo({ top: 0 })');
 		await p2.waitForTimeout(700);
 		if (trouve) {
-			await p2.evaluate(() => document.querySelector('[data-rushcut]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+			await p2.evaluate(`document.querySelector('[data-rushcut]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })`);
 			await p2.waitForTimeout(1400);
-			await p2.evaluate(() => {
-				const el = document.querySelector('[data-rushcut]') as HTMLElement | null;
+			await p2.evaluate(`(() => {
+				const el = document.querySelector('[data-rushcut]');
 				if (!el) return;
 				const r = el.getBoundingClientRect();
 				const style = document.createElement('style');
-				style.textContent = `@keyframes rcPulse{0%{transform:scale(.9);opacity:0}30%{opacity:1}100%{transform:scale(1.06);opacity:1}}
-				#rc-cercle{position:fixed;z-index:2147483647;border:4px solid #ff5c35;border-radius:14px;box-shadow:0 0 0 6px rgba(255,92,53,.25);pointer-events:none;animation:rcPulse .6s ease-out forwards}
-				#rc-curseur{position:fixed;z-index:2147483647;width:26px;height:26px;pointer-events:none;transition:left 1s cubic-bezier(.3,.8,.3,1),top 1s cubic-bezier(.3,.8,.3,1)}`;
+				style.textContent = '@keyframes rcPulse{0%{transform:scale(.9);opacity:0}30%{opacity:1}100%{transform:scale(1.06);opacity:1}}' +
+					'#rc-cercle{position:fixed;z-index:2147483647;border:4px solid #ff5c35;border-radius:14px;box-shadow:0 0 0 6px rgba(255,92,53,.25);pointer-events:none;animation:rcPulse .6s ease-out forwards}' +
+					'#rc-curseur{position:fixed;z-index:2147483647;width:26px;height:26px;pointer-events:none;transition:left 1s cubic-bezier(.3,.8,.3,1),top 1s cubic-bezier(.3,.8,.3,1)}';
 				document.head.appendChild(style);
 				const c = document.createElement('div');
 				c.id = 'rc-curseur';
 				c.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 2l16 9-7 2-3 7z" fill="#111" stroke="#fff" stroke-width="1.5"/></svg>';
-				c.style.left = `${window.innerWidth * 0.75}px`;
-				c.style.top = `${window.innerHeight * 0.85}px`;
+				c.style.left = (window.innerWidth * 0.75) + 'px';
+				c.style.top = (window.innerHeight * 0.85) + 'px';
 				document.body.appendChild(c);
-				requestAnimationFrame(() => {
-					c.style.left = `${r.left + r.width * 0.6}px`;
-					c.style.top = `${r.top + r.height * 0.55}px`;
-				});
+				requestAnimationFrame(() => requestAnimationFrame(() => {
+					c.style.left = (r.left + r.width * 0.6) + 'px';
+					c.style.top = (r.top + r.height * 0.55) + 'px';
+				}));
 				setTimeout(() => {
 					const o = document.createElement('div');
 					o.id = 'rc-cercle';
-					o.style.left = `${r.left - 10}px`;
-					o.style.top = `${r.top - 8}px`;
-					o.style.width = `${r.width + 20}px`;
-					o.style.height = `${r.height + 16}px`;
+					o.style.left = (r.left - 10) + 'px';
+					o.style.top = (r.top - 8) + 'px';
+					o.style.width = (r.width + 20) + 'px';
+					o.style.height = (r.height + 16) + 'px';
 					document.body.appendChild(o);
 				}, 1100);
-			});
+			})()`);
 			await p2.waitForTimeout(3200);
 		} else await p2.waitForTimeout(2500);
 		const video = await p2.video()?.path();
