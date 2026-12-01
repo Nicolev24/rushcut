@@ -20,31 +20,41 @@ const PAGES: { url: string; ambiances: string[] }[] = [
 	{ url: 'https://mixkit.co/free-stock-music/tag/ambient/', ambiances: ['douce'] }
 ];
 
-function titreDe(url: string): string {
-	const base = url.split('/').pop()!.replace(/\.mp3$/, '').replace(/^mixkit-/, '').replace(/-\d+$/, '');
-	return base.split('-').map((m) => m.charAt(0).toUpperCase() + m.slice(1)).join(' ');
+interface Morceau {
+	url: string;
+	numero: string;
+	titre: string;
+	genre: string;
+	artiste: string;
+	ambiances: string[];
 }
 
-async function trouver(): Promise<{ url: string; titre: string; ambiances: string[] }[]> {
-	const vus = new Map<string, { url: string; titre: string; ambiances: string[] }>();
+// Genres qui conviennent en fond d'une vidéo pro (discrets) ; les genres trop marqués sont écartés.
+const BONS = /corporate|ambient|cinematic|piano|acoustic|chill|lo-?fi|lounge|classical|folk|jazz|soul|pop|orchestral|world|easy/i;
+const MAUVAIS = /house|edm|dubstep|drum|trap|rock|metal|techno|hip|dance|electro|funk|reggae|holiday|christmas|kids|game/i;
+
+function ambiancesDe(genre: string, page: string[]): string[] {
+	const a = new Set(page);
+	if (/ambient|piano|classical|cinematic/i.test(genre)) a.add('douce');
+	if (/chill|lo-?fi|lounge|jazz/i.test(genre)) a.add('chill');
+	if (/corporate|pop/i.test(genre)) a.add('pro');
+	if (/acoustic|folk|world/i.test(genre)) a.add('joyeuse');
+	return [...a];
+}
+
+async function trouver(): Promise<Morceau[]> {
+	const vus = new Map<string, Morceau>();
 	for (const p of PAGES) {
 		try {
 			const rep = await fetch(p.url, { headers: UA });
 			const html = await rep.text();
-			const liens = [...new Set(html.match(/https:\/\/assets\.mixkit\.co\/[^"'\s<>]+?\.mp3/g) ?? [])];
-			console.log(`${p.url} : ${rep.status}, ${liens.length} morceau(x)`);
-			if (process.env.APERCU === '1' && liens[0]) {
-				const i = html.indexOf(liens[0]);
-				console.log(`  avant : ${html.slice(Math.max(0, i - 1500), i).replace(/\s+/g, ' ')}`);
-				console.log(`  après : ${html.slice(i, i + 800).replace(/\s+/g, ' ')}`);
-				process.exit(0);
-			}
-			if (!liens.length) console.log(`  aperçu : ${html.replace(/\s+/g, ' ').slice(html.indexOf('mp3') - 200, html.indexOf('mp3') + 100)}`);
-			for (const url of liens) {
-				const cle = url.split('/').pop()!;
-				const deja = vus.get(cle);
-				if (deja) deja.ambiances = [...new Set([...deja.ambiances, ...p.ambiances])];
-				else vus.set(cle, { url, titre: titreDe(url), ambiances: [...p.ambiances] });
+			// La page décrit chaque morceau en données structurées (titre, genre, artiste, licence, adresse).
+			const morceaux = [...html.matchAll(/"@type":"MusicRecording","name":"([^"]+)","genre":"([^"]*)","byArtist":"([^"]*)"[^{}]*?"url":"(https:\/\/assets\.mixkit\.co\/music\/(\d+)\/\d+\.mp3)"[^{}]*?"copyrightNotice":"Mixkit Stock Music Free License"/g)];
+			console.log(`${p.url} : ${rep.status}, ${morceaux.length} morceau(x) sous licence gratuite`);
+			for (const [, titre, genre, artiste, url, numero] of morceaux) {
+				const deja = vus.get(numero);
+				if (deja) deja.ambiances = ambiancesDe(genre, [...deja.ambiances, ...p.ambiances]);
+				else vus.set(numero, { url, numero, titre: titre.replace(/\\u0026/g, '&'), genre, artiste, ambiances: ambiancesDe(genre, p.ambiances) });
 			}
 		} catch (e) {
 			console.log(`${p.url} : illisible (${(e as Error).message.slice(0, 80)})`);
@@ -62,28 +72,44 @@ async function mesurer(f: string): Promise<{ duree: number; energie: number }> {
 }
 
 async function principal() {
+	const { musiques } = await api<{ musiques: { id: string; nom: string }[] }>('/musiques');
+	const tous = await trouver();
+	const parNumero = new Map(tous.map((m) => [m.numero, m]));
+
+	// 1) Morceaux ajoutés avec un nom provisoire (leur numéro Mixkit) : vrai titre, ou retirés si le genre ne convient pas.
+	for (const mu of musiques.filter((x) => /^\d+$/.test(x.nom))) {
+		const m = parNumero.get(mu.nom);
+		if (m && BONS.test(m.genre) && !MAUVAIS.test(m.genre)) {
+			await api(`/musiques/${mu.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nom: m.titre, ambiances: m.ambiances }) });
+			console.log(`renommé : ${m.titre} (${m.genre})`);
+		} else {
+			await api(`/musiques/${mu.id}`, { method: 'DELETE' });
+			console.log(`retiré (genre ${m?.genre || 'inconnu'} peu adapté à une vidéo pro)`);
+		}
+	}
+
+	// 2) Nouveaux morceaux adaptés, en variant les ambiances, jusqu'au nombre voulu dans la bibliothèque.
 	const { noms } = await api<{ noms: string[] }>('/musiques');
 	const deja = new Set(noms.map((n) => n.toLowerCase()));
-	const morceaux = (await trouver()).filter((m) => !deja.has(m.titre.toLowerCase()));
-	// On alterne les ambiances (pro, douce, chill, joyeuse) pour une bibliothèque variée.
-	morceaux.sort((a, b) => a.ambiances.length - b.ambiances.length);
+	const bons = tous.filter((m) => BONS.test(m.genre) && !MAUVAIS.test(m.genre) && !deja.has(m.titre.toLowerCase()));
+	const parAmbiance = ['pro', 'douce', 'chill', 'joyeuse'].map((a) => bons.filter((m) => m.ambiances[0] === a || m.ambiances.includes(a)));
+	const ordre: Morceau[] = [];
+	for (let i = 0; ordre.length < bons.length && i < 50; i++) for (const l of parAmbiance) if (l[i] && !ordre.includes(l[i])) ordre.push(l[i]);
+	const manque = Math.max(0, NOMBRE - noms.length);
 	await mkdir(DOSSIER, { recursive: true });
 	let ajoutes = 0;
-	for (const m of morceaux) {
-		if (ajoutes >= NOMBRE) break;
+	for (const m of ordre) {
+		if (ajoutes >= manque) break;
 		const f = join(DOSSIER, 'morceau.mp3');
 		try {
 			await telecharger(m.url, f);
 			const { duree, energie } = await mesurer(f);
-			if (duree < 60) {
-				console.log(`ignoré (trop court, ${Math.round(duree)} s) : ${m.titre}`);
-				continue;
-			}
+			if (duree < 60) continue;
 			const taille = (await stat(f)).size;
 			const { id } = await postJson<{ id: string }>('/musiques', { nom: m.titre, taille, duree, energie, ambiances: m.ambiances });
 			await api(`/musiques/${id}/fichier`, { method: 'PUT', headers: { 'content-type': 'audio/mpeg' }, body: await readFile(f) });
 			ajoutes++;
-			console.log(`ajouté : ${m.titre} (${Math.round(duree)} s, ${m.ambiances.join(', ')})`);
+			console.log(`ajouté : ${m.titre} — ${m.genre}, ${m.artiste} (${Math.round(duree)} s, ${m.ambiances.join(', ')})`);
 		} catch (e) {
 			console.log(`échec : ${m.titre} (${(e as Error).message.slice(0, 100)})`);
 		} finally {

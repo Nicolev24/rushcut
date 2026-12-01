@@ -499,8 +499,8 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 
 	// ---- Musiques ajoutées par le travail « musiques.yml » (téléchargées par GitHub, libres de droits)
 	if (chemin === '/musiques' && m === 'GET') {
-		const l = await tous<{ nom: string }>(env, 'select nom from musiques');
-		return json({ noms: l.map((x) => x.nom) });
+		const l = await tous<{ id: string; nom: string }>(env, 'select id, nom from musiques');
+		return json({ noms: l.map((x) => x.nom), musiques: l });
 	}
 	if (chemin === '/musiques' && m === 'POST') {
 		const c = (await req.json()) as { nom?: string; taille?: number; duree?: number; energie?: number; ambiances?: string[] };
@@ -511,6 +511,20 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 			.bind(id, nom, `musiques/${id}.mp3`, 'audio/mpeg', Number(c.taille), c.duree ?? null, null, c.energie ?? null, JSON.stringify((c.ambiances ?? []).slice(0, 8)), '[]', maintenant())
 			.run();
 		return json({ id }, 201);
+	}
+	// Correction des morceaux ajoutés par ce travail (nom provisoire = numéro) : renommer ou retirer.
+	if ((p = /^\/musiques\/([a-z0-9]+)$/.exec(chemin)) && (m === 'PATCH' || m === 'DELETE')) {
+		const mu = await un<{ id: string; nom: string; cle: string }>(env, 'select id, nom, cle from musiques where id = ?', p[1]);
+		if (!mu) throw new ErreurHttp(404, 'Morceau introuvable.');
+		if (!/^\d+$/.test(mu.nom)) throw new ErreurHttp(403, 'Seuls les morceaux au nom provisoire peuvent être corrigés ici.');
+		if (m === 'DELETE') {
+			await env.FICHIERS.delete(mu.cle);
+			await env.DB.prepare('delete from musiques where id = ?').bind(mu.id).run();
+			return json({ ok: true });
+		}
+		const c = (await req.json()) as { nom?: string; ambiances?: string[] };
+		await env.DB.prepare('update musiques set nom = ?, ambiances = ? where id = ?').bind(String(c.nom ?? mu.nom).slice(0, 120), JSON.stringify((c.ambiances ?? []).slice(0, 8)), mu.id).run();
+		return json({ ok: true });
 	}
 	if ((p = /^\/musiques\/([a-z0-9]+)\/fichier$/.exec(chemin)) && m === 'PUT') {
 		const mu = await un<{ cle: string }>(env, 'select cle from musiques where id = ?', p[1]);

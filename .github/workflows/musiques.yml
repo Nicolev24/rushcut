@@ -4,13 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       nombre:
-        description: Nombre de musiques à ajouter
+        description: Nombre de musiques voulues dans la bibliothèque
         required: false
-        default: '12'
-      apercu:
-        description: Afficher la structure de la page (réglage)
-        required: false
-        default: '0'
+        default: '16'
 permissions:
   contents: read
   id-token: write
@@ -31,5 +27,4 @@ jobs:
         env:
           API: https://rushcut.nicoleveugle.workers.dev
           NOMBRE: ${{ inputs.nombre }}
-          APERCU: ${{ inputs.apercu }}
         run: npx tsx traitement/musiques.ts
