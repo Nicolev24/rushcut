@@ -15,7 +15,7 @@ permissions:
 jobs:
   essai:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,12 +25,12 @@ jobs:
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
           npm ci --no-audit --no-fund > /dev/null
-          npx playwright-core install --with-deps chromium > /dev/null
       - env:
           SITE: ${{ inputs.site }}
           CIBLE: ${{ inputs.cible }}
           APP: ${{ inputs.app }}
           DEBUG_HABILLAGE: "1"
+          CHROMIUM: /usr/bin/google-chrome
         run: npx tsx traitement/habillage.ts --essai "$SITE" "$CIBLE" "$APP"
       - name: Planche d'aperçu (images du site filmé, logo, app) sur une branche temporaire
         if: always()

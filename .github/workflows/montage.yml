@@ -57,7 +57,6 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
           pip install -q -r traitement/requirements.txt
           npm ci --no-audit --no-fund
-          npx playwright-core install --with-deps chromium > /dev/null || true
       - name: Installer Claude Code (abonnement)
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -68,6 +67,7 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           MODELE_VISAGE: /home/runner/modeles/face_landmarker.task
+          CHROMIUM: /usr/bin/google-chrome
         run: npx tsx traitement/montage.ts
       - name: Signaler l'échec à l'app
         if: (failure() || cancelled()) && steps.travail.outputs.signale != '1'

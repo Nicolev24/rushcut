@@ -9,6 +9,7 @@ export interface ImageBiblio {
 	id: string;
 	nom: string;
 	url: string;
+	type_mime?: string | null;
 }
 
 export default function Logos() {
@@ -59,7 +60,7 @@ export default function Logos() {
 		<section className="mt-10">
 			<h2 className="text-xl font-bold">Logos et images</h2>
 			<p className="mb-3 text-sm text-doux">
-				Ajoute les logos que tu veux voir apparaître (par exemple « Proximus+ »). Donne-leur le nom de la marque : quand tu en parles dans la vidéo, le monteur peut le montrer quelques secondes, sans en faire trop. PNG transparent conseillé.
+				Les éléments marqués « (auto) » ont été trouvés et fabriqués par le monteur lui-même (logos officiels, sites filmés, images d’apps). Tu peux aussi ajouter les tiens : ajoute les logos que tu veux voir apparaître (par exemple « Proximus+ »). Donne-leur le nom de la marque : quand tu en parles dans la vidéo, le monteur peut le montrer quelques secondes, sans en faire trop. PNG transparent conseillé.
 			</p>
 			<input ref={choix} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" multiple className="hidden" onChange={(e) => { void ajouter(e.target.files); e.target.value = ''; }} />
 			<button className="bouton-secondaire mb-3" onClick={() => choix.current?.click()}>
@@ -70,7 +71,7 @@ export default function Logos() {
 				{liste?.map((im) => (
 					<div key={im.id} className="rounded-2xl bg-surface p-3">
 						<div className="mb-2 grid aspect-video place-items-center rounded-xl bg-[repeating-conic-gradient(#2a2a35_0_25%,#1f1f28_0_50%)] bg-[length:16px_16px] p-2">
-							<img src={im.url} alt="" className="max-h-full max-w-full object-contain" />
+							{im.type_mime?.startsWith('video/') ? <video src={im.url} muted loop playsInline autoPlay className="max-h-full max-w-full object-contain" /> : <img src={im.url} alt="" className="max-h-full max-w-full object-contain" />}
 						</div>
 						<div className="flex items-center gap-2">
 							<input className="champ min-h-9 flex-1 px-2 text-sm" defaultValue={im.nom} onBlur={(e) => void renommer(im, e.target.value)} aria-label="Nom du logo" />
