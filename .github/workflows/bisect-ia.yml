@@ -37,6 +37,7 @@ jobs:
           bash traitement/installer-ffmpeg.sh fonts-dejavu-core
           pip install -q -r traitement/requirements.txt
           npm ci --no-audit --no-fund > /dev/null
+          timeout 180 npx playwright-core install ffmpeg > /dev/null 2>&1 || true
           npm install -g @anthropic-ai/claude-code > /dev/null
       - name: Essai
         env:
@@ -44,6 +45,7 @@ jobs:
           API: https://rushcut.nicoleveugle.workers.dev
           MODELE_VISAGE: /home/runner/modeles/face_landmarker.task
           ESSAI_TRI: '1'
+          CHROMIUM: /usr/bin/google-chrome
         run: |
           J=$(curl -s -H "authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=rushcut" | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])')
           export GENERATION_ID=$(curl -s -H "authorization: Bearer $J" "$API/api/traitement/diagnostic" | python3 -c 'import json,sys;print(next(g["id"] for g in json.load(sys.stdin)["generations"] if g["type"]=="montage"))')
