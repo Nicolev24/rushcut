@@ -234,17 +234,54 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 		return res[0] ? res[0].href : null;
 	}`;
 	const chercherLien = async (p: import('playwright-core').Page) => (await evaluer(p, `(${SCRIPT_LIENS})(${JSON.stringify(mots)})`)) as string | null;
-	// Dernier recours : une recherche internet limitée au site (comme le ferait une personne).
-	const rechercheWeb = async (): Promise<string | null> => {
+	// Recours : le plan du site (sitemap), puis une recherche internet limitée au site (comme le ferait une personne).
+	const racine = domaine(site).replace(/^www\./, '');
+	const duSite = (u: string) => {
 		try {
-			const rep = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(`site:${domaine(site)} ${cible[0] ?? ''}`)}`, { headers: NAVIGATEUR });
-			const html = await rep.text();
-			const lien = /uddg=([^&"]+)/.exec(html)?.[1];
-			const url = lien ? decodeURIComponent(lien) : null;
-			return url && new URL(url).hostname.endsWith(domaine(site).replace(/^www\./, '')) ? url : null;
+			return new URL(u).hostname.endsWith(racine);
+		} catch {
+			return false;
+		}
+	};
+	const enUrl = mots.map((m) => m.replace(/ /g, '-'));
+	const meilleure = (urls: string[]) =>
+		urls
+			.filter(duSite)
+			.map((u) => ({ u, score: enUrl.reduce((sc, m) => sc + (decodeURIComponent(u).toLowerCase().includes(m) ? 10 + m.length : 0), 0) + (/\/fr[/_]/.test(u) ? 3 : 0) - u.length / 200 }))
+			.filter((x) => x.score >= 10)
+			.sort((a, b) => b.score - a.score)[0]?.u ?? null;
+	const planDuSite = async (): Promise<string | null> => {
+		try {
+			const robots = await (await fetch(`https://${domaine(site)}/robots.txt`, { headers: NAVIGATEUR })).text().catch(() => '');
+			const aLire = [...robots.matchAll(/^sitemap:\s*(\S+)/gim)].map((x) => x[1]);
+			if (!aLire.length) aLire.push(`https://${domaine(site)}/sitemap.xml`);
+			const urls: string[] = [];
+			for (let i = 0; i < aLire.length && i < 25; i++) {
+				const xml = await (await fetch(aLire[i], { headers: NAVIGATEUR })).text().catch(() => '');
+				const locs = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((x) => x[1].replace(/&amp;/g, '&'));
+				if (/<sitemapindex/i.test(xml)) aLire.push(...locs.filter((l) => !/\/(nl|en|de)[/_-]/i.test(l)).slice(0, 30));
+				else urls.push(...locs);
+			}
+			const u = meilleure(urls);
+			if (process.env.DEBUG_HABILLAGE) console.log(`plan du site : ${urls.length} pages lues, retenue : ${u}`);
+			return u;
 		} catch {
 			return null;
 		}
+	};
+	const rechercheWeb = async (): Promise<string | null> => {
+		for (const moteur of [`https://www.bing.com/search?setlang=fr&q=${encodeURIComponent(`site:${racine} ${cible[0] ?? ''}`)}`, `https://html.duckduckgo.com/html/?q=${encodeURIComponent(`site:${racine} ${cible[0] ?? ''}`)}`]) {
+			try {
+				const html = await (await fetch(moteur, { headers: NAVIGATEUR })).text();
+				const liens = [...html.matchAll(/href="(https?:\/\/[^"]+)"/g)].map((x) => x[1].replace(/&amp;/g, '&')).concat([...html.matchAll(/uddg=([^&"]+)/g)].map((x) => decodeURIComponent(x[1])));
+				const u = meilleure(liens) ?? liens.find(duSite) ?? null;
+				if (process.env.DEBUG_HABILLAGE) console.log(`recherche ${new URL(moteur).hostname} : ${liens.filter(duSite).length} liens du site, retenu : ${u}`);
+				if (u) return u;
+			} catch {
+				/* moteur suivant */
+			}
+		}
+		return null;
 	};
 	const trouver = async (p: import('playwright-core').Page) => (await evaluer(p, `(${SCRIPT_TROUVER})(${JSON.stringify(mots)})`)) as { href: string | null; texte: string } | null;
 	try {
@@ -265,7 +302,7 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 		let el = await trouver(p1);
 		if (!el) {
 			// Pas de bouton visible : un lien caché (menu, pied de page), sinon une recherche sur le site.
-			const lien = (await chercherLien(p1)) ?? (await rechercheWeb());
+			const lien = (await chercherLien(p1)) ?? (await planDuSite()) ?? (await rechercheWeb());
 			if (lien) el = { href: lien, texte: '' };
 		}
 		if (process.env.DEBUG_HABILLAGE)

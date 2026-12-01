@@ -18,7 +18,8 @@ qu'une vidéo surchargée. En général : 0 à 2 éléments par minute.
    « vous pouvez prendre rendez-vous sur proximus.be »). Un navigateur ouvre le site, trouve le lien ou le bouton
    et le filme en l'entourant. `site` = domaine officiel ; `page` = adresse exacte de la page si tu la connais
    avec certitude, sinon chaîne vide ; `cible` = 1 à 3 textes du lien ou bouton à trouver, tels qu'ils
-   apparaissent probablement sur le site, en français (ex. ["Prendre rendez-vous", "rendez-vous"]). 5 à 7 s.
+   apparaissent probablement sur le site, en français, plus si possible le mot tel qu'il apparaît dans les
+   adresses du site (ex. ["Prendre rendez-vous", "rendez-vous", "appointment"]). 5 à 7 s.
 3. **app** — quand il explique comment faire quelque chose DANS UNE APP (« dans l'app MyProximus, allez dans… »).
    `app` = nom exact de l'app sur l'App Store (ex. « MyProximus ») ; `titre` = court (ex. « Prendre rendez-vous ») ;
    `etapes` = 2 à 4 étapes très courtes (« Ouvre MyProximus », « Touche Rendez-vous », « Choisis ta boutique »)
