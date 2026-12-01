@@ -194,17 +194,29 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 		els[best.i].setAttribute('data-rushcut', 'cible');
 		return { href: best.href, texte: (els[best.i].innerText || '').trim().slice(0, 60) };
 	}`;
+	// La page peut se recharger (cookies acceptés, redirection) pendant qu'on la lit : on réessaie.
+	const evaluer = async (p: import('playwright-core').Page, code: string): Promise<unknown> => {
+		for (let i = 0; ; i++) {
+			try {
+				return await p.evaluate(code);
+			} catch (e) {
+				if (i >= 3 || !/context was destroyed|navigation/i.test((e as Error).message)) throw e;
+				await p.waitForLoadState('domcontentloaded').catch(() => undefined);
+				await p.waitForTimeout(1500);
+			}
+		}
+	};
 	// Le site s'ouvre parfois dans une autre langue : on passe en français si un lien le permet.
 	const enFrancais = async (p: import('playwright-core').Page) => {
-		const lang = String(await p.evaluate('document.documentElement.lang || ""')).toLowerCase();
+		const lang = String(await evaluer(p, 'document.documentElement.lang || ""')).toLowerCase();
 		if (lang.startsWith('fr')) return;
-		const href = (await p.evaluate(`(() => { const a = document.querySelector('a[hreflang^="fr"], link[rel="alternate"][hreflang^="fr"]') || Array.from(document.querySelectorAll('a')).find((x) => /^(fr|français|francais)$/i.test((x.innerText || '').trim())); return a ? a.href : null; })()`)) as string | null;
+		const href = (await evaluer(p, `(() => { const a = document.querySelector('a[hreflang^="fr"], link[rel="alternate"][hreflang^="fr"]') || Array.from(document.querySelectorAll('a')).find((x) => /^(fr|français|francais)$/i.test((x.innerText || '').trim())); return a ? a.href : null; })()`)) as string | null;
 		if (href) {
 			await p.goto(href, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null);
 			await p.waitForTimeout(2000);
 		}
 	};
-	const trouver = async (p: import('playwright-core').Page) => (await p.evaluate(`(${SCRIPT_TROUVER})(${JSON.stringify(mots)})`)) as { href: string | null; texte: string } | null;
+	const trouver = async (p: import('playwright-core').Page) => (await evaluer(p, `(${SCRIPT_TROUVER})(${JSON.stringify(mots)})`)) as { href: string | null; texte: string } | null;
 	try {
 		// 1) Repérage (sans filmer) : la bonne page et l'élément à montrer.
 		const ctx1 = await navigateur.newContext(contexte);
@@ -222,7 +234,7 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 		let url = p1.url();
 		let el = await trouver(p1);
 		if (process.env.DEBUG_HABILLAGE)
-			console.log('repérage :', url, await p1.evaluate(`JSON.stringify({ lang: document.documentElement.lang, titre: document.title, liens: document.querySelectorAll('a').length, exemples: Array.from(document.querySelectorAll('a, button')).map((x) => (x.innerText || '').trim()).filter((t) => t && t.length < 40).slice(0, 60) })`), el);
+			console.log('repérage :', url, await evaluer(p1, `JSON.stringify({ lang: document.documentElement.lang, titre: document.title, liens: document.querySelectorAll('a').length, exemples: Array.from(document.querySelectorAll('a, button')).map((x) => (x.innerText || '').trim()).filter((t) => t && t.length < 40).slice(0, 60) })`), el);
 		// Le lien mène à une autre page (ex. « Prendre rendez-vous ») : on la suit et on y cherche le bouton.
 		if (el?.href && !el.href.startsWith('javascript') && new URL(el.href).pathname !== new URL(url).pathname) {
 			const r2 = await p1.goto(el.href, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null);
@@ -246,12 +258,12 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 		await accepterCookies(p2);
 		const trouve = await trouver(p2);
 		const debutDemo = (Date.now() - debutFilm) / 1000;
-		await p2.evaluate('window.scrollTo({ top: 0 })');
+		await evaluer(p2, 'window.scrollTo({ top: 0 })');
 		await p2.waitForTimeout(700);
 		if (trouve) {
-			await p2.evaluate(`document.querySelector('[data-rushcut]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })`);
+			await evaluer(p2, `document.querySelector('[data-rushcut]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })`);
 			await p2.waitForTimeout(1400);
-			await p2.evaluate(`(() => {
+			await evaluer(p2, `(() => {
 				const el = document.querySelector('[data-rushcut]');
 				if (!el) return;
 				const r = el.getBoundingClientRect();
