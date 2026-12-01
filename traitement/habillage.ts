@@ -175,7 +175,7 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 	// Repère l'élément le plus pertinent dont le texte contient un des mots visés.
 	// Code exécuté DANS la page : écrit en texte (l'outil qui lance TypeScript ajoute sinon des fonctions
 	// d'aide que la page ne connaît pas).
-	const SCRIPT_TROUVER = `(mots) => {
+	const SCRIPT_TROUVER = `(mots, titreSiRien) => {
 		const norm = (t) => t.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim();
 		const els = Array.from(document.querySelectorAll('a, button, [role=button], h1, h2, h3'));
 		let best = null;
@@ -186,9 +186,16 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 			if (!t || t.length > 80) return;
 			const trouve = mots.reduce((s, m) => s + (t.includes(m) ? 10 + m.length : 0), 0);
 			if (!trouve) return;
-			const score = trouve + (el.tagName === 'A' || el.tagName === 'BUTTON' ? 2 : 0) - t.length / 40;
+			// On montre le contenu principal, jamais le menu, le fil d'Ariane ou le pied de page.
+			if (el.closest('footer, nav, header, [class*="breadcrumb"], [class*="footer"], [aria-label*="readcrumb"], [role="navigation"]')) return;
+			const score = trouve + (el.tagName === 'A' || el.tagName === 'BUTTON' ? 2 : 0) + (/^H[12]$/.test(el.tagName) ? 4 : 0) - t.length / 40 - (r.top + window.scrollY) / 3000;
 			if (!best || score > best.score) best = { i, score, href: el.href || null };
 		});
+		if (!best && titreSiRien) {
+			// Sur la bonne page sans bouton précis : on entoure son titre.
+			const i = els.findIndex((el) => el.tagName === 'H1' && el.getBoundingClientRect().height);
+			if (i >= 0) best = { i, score: 1, href: null };
+		}
 		if (!best) return null;
 		els.forEach((el) => el.removeAttribute('data-rushcut'));
 		els[best.i].setAttribute('data-rushcut', 'cible');
@@ -283,7 +290,7 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 		}
 		return null;
 	};
-	const trouver = async (p: import('playwright-core').Page) => (await evaluer(p, `(${SCRIPT_TROUVER})(${JSON.stringify(mots)})`)) as { href: string | null; texte: string } | null;
+	const trouver = async (p: import('playwright-core').Page, titreSiRien = false) => (await evaluer(p, `(${SCRIPT_TROUVER})(${JSON.stringify(mots)}, ${titreSiRien})`)) as { href: string | null; texte: string } | null;
 	try {
 		// 1) Repérage (sans filmer) : la bonne page et l'élément à montrer.
 		const ctx1 = await navigateur.newContext(contexte);
@@ -329,7 +336,7 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 		await p2.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
 		await p2.waitForTimeout(2500);
 		await accepterCookies(p2);
-		const trouve = await trouver(p2);
+		const trouve = await trouver(p2, true);
 		const debutDemo = (Date.now() - debutFilm) / 1000;
 		await evaluer(p2, 'window.scrollTo({ top: 0 })');
 		await p2.waitForTimeout(700);
