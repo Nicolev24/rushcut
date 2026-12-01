@@ -216,6 +216,36 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 			await p.waitForTimeout(2000);
 		}
 	};
+	// Tous les liens de la page (menus cachés et pied de page compris) dont le texte ou l'adresse parle de la cible.
+	const SCRIPT_LIENS = `(mots) => {
+		const norm = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+		const res = [];
+		for (const a of Array.from(document.querySelectorAll('a[href]'))) {
+			const t = norm(a.innerText || a.textContent || a.getAttribute('aria-label'));
+			const h = norm(decodeURIComponent(a.getAttribute('href') || ''));
+			let score = 0;
+			for (const m of mots) {
+				if (t.includes(m)) score += 20 + m.length;
+				if (h.includes(m.replace(/ /g, '-'))) score += 10 + m.length;
+			}
+			if (score && a.href.startsWith('http')) res.push({ href: a.href, score });
+		}
+		res.sort((x, y) => y.score - x.score);
+		return res[0] ? res[0].href : null;
+	}`;
+	const chercherLien = async (p: import('playwright-core').Page) => (await evaluer(p, `(${SCRIPT_LIENS})(${JSON.stringify(mots)})`)) as string | null;
+	// Dernier recours : une recherche internet limitée au site (comme le ferait une personne).
+	const rechercheWeb = async (): Promise<string | null> => {
+		try {
+			const rep = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(`site:${domaine(site)} ${cible[0] ?? ''}`)}`, { headers: NAVIGATEUR });
+			const html = await rep.text();
+			const lien = /uddg=([^&"]+)/.exec(html)?.[1];
+			const url = lien ? decodeURIComponent(lien) : null;
+			return url && new URL(url).hostname.endsWith(domaine(site).replace(/^www\./, '')) ? url : null;
+		} catch {
+			return null;
+		}
+	};
 	const trouver = async (p: import('playwright-core').Page) => (await evaluer(p, `(${SCRIPT_TROUVER})(${JSON.stringify(mots)})`)) as { href: string | null; texte: string } | null;
 	try {
 		// 1) Repérage (sans filmer) : la bonne page et l'élément à montrer.
@@ -233,6 +263,11 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 		await accepterCookies(p1);
 		let url = p1.url();
 		let el = await trouver(p1);
+		if (!el) {
+			// Pas de bouton visible : un lien caché (menu, pied de page), sinon une recherche sur le site.
+			const lien = (await chercherLien(p1)) ?? (await rechercheWeb());
+			if (lien) el = { href: lien, texte: '' };
+		}
 		if (process.env.DEBUG_HABILLAGE)
 			console.log('repérage :', url, await evaluer(p1, `JSON.stringify({ lang: document.documentElement.lang, titre: document.title, liens: document.querySelectorAll('a').length, exemples: Array.from(document.querySelectorAll('a, button')).map((x) => (x.innerText || '').trim()).filter((t) => t && t.length < 40).slice(0, 60) })`), el);
 		// Le lien mène à une autre page (ex. « Prendre rendez-vous ») : on la suit et on y cherche le bouton.
@@ -242,7 +277,8 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 				await p1.waitForTimeout(2500);
 				await accepterCookies(p1);
 				url = p1.url();
-				el = (await trouver(p1)) ?? null;
+				// Sur la bonne page : le bouton s'il y en a un, sinon la page elle-même (son titre).
+				el = (await trouver(p1)) ?? { href: null, texte: '' };
 			}
 		}
 		const etat = await ctx1.storageState();
