@@ -33,6 +33,12 @@ async function trouver(): Promise<{ url: string; titre: string; ambiances: strin
 			const html = await rep.text();
 			const liens = [...new Set(html.match(/https:\/\/assets\.mixkit\.co\/[^"'\s<>]+?\.mp3/g) ?? [])];
 			console.log(`${p.url} : ${rep.status}, ${liens.length} morceau(x)`);
+			if (process.env.APERCU === '1' && liens[0]) {
+				const i = html.indexOf(liens[0]);
+				console.log(`  avant : ${html.slice(Math.max(0, i - 1500), i).replace(/\s+/g, ' ')}`);
+				console.log(`  après : ${html.slice(i, i + 800).replace(/\s+/g, ' ')}`);
+				process.exit(0);
+			}
 			if (!liens.length) console.log(`  aperçu : ${html.replace(/\s+/g, ' ').slice(html.indexOf('mp3') - 200, html.indexOf('mp3') + 100)}`);
 			for (const url of liens) {
 				const cle = url.split('/').pop()!;
