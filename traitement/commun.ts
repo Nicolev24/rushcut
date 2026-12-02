@@ -9,9 +9,15 @@ import { pipeline } from 'node:stream/promises';
 export const DEV = process.env.MODE_DEV === '1';
 export const API = (process.env.API ?? '').replace(/\/$/, '');
 
+/** L'app peut être ouverte sur son adresse workers.dev OU sur l'adresse personnalisée (nicolasleveugle.be) :
+ *  les travaux (montage, export…) sont rappelés par l'app sur l'adresse utilisée, on accepte les deux. */
+export function adresseApiValide(api: string, dev: boolean, autorisee = ''): boolean {
+	if (dev) return /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(api);
+	return /^https:\/\/rushcut\.[a-z0-9-]+\.workers\.dev$/.test(api) || /^https:\/\/[a-z0-9-]+\.nicolasleveugle\.be$/.test(api) || (autorisee !== '' && api === autorisee);
+}
+
 export function verifierApi() {
-	const ok = DEV ? /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(API) : /^https:\/\/rushcut\.[a-z0-9-]+\.workers\.dev$/.test(API) || API === process.env.API_AUTORISEE;
-	if (!ok) throw new Error('adresse du serveur refusée');
+	if (!adresseApiValide(API, DEV, process.env.API_AUTORISEE ?? '')) throw new Error('adresse du serveur refusée');
 }
 
 let jeton: string | null = null;
