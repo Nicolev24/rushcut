@@ -49,7 +49,7 @@ export default function Projets() {
 					<h1 className="text-2xl font-bold whitespace-nowrap">Mes projets</h1>
 				</div>
 				<div className="flex gap-2">
-					<button className="bouton-secondaire min-h-11 px-3 whitespace-nowrap" onClick={() => aller('/musiques')} aria-label="Musiques">
+					<button className="bouton-secondaire min-h-11 min-w-11 px-3 whitespace-nowrap" onClick={() => aller('/musiques')} aria-label="Musiques">
 						♪<span className="hidden sm:inline">Musiques</span>
 					</button>
 					<button className="bouton-secondaire min-h-11 px-3 whitespace-nowrap" onClick={() => aller('/reglages')} aria-label="Réglages">

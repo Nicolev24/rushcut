@@ -516,7 +516,7 @@ async function essai(infos: Infos, rushes: InfoRush[], analyses: Record<string, 
 	console.log(`montage : ${dureeMontage(m).toFixed(1)} s pour ${brief.duree_cible} s visées, ${m.clips.length} plans, ${m.superpositions.length} plans de coupe (${m.superpositions.filter((x) => x.style === 'carte').length} en carte), ${m.musiques.length} musique, ${(m.sous_titres.pistes[m.sous_titres.langue] ?? []).filter((l) => l.cle).length} lignes avec mot-clé, ${plan.mots_cles?.length ?? 0} mots-clés`);
 	console.log('plans : ' + m.clips.map((c) => `${num.get(c.rush_id)}[${c.entree.toFixed(1)}-${c.sortie.toFixed(1)} vol ${c.volume}${c.accents.length ? ` +${c.accents.length}zoom` : ''}]`).join(' '));
 	console.log('coupes : ' + m.superpositions.map((x) => `${num.get(x.rush_id)}@${x.debut.toFixed(1)}s ${x.style}`).join(' '));
-	const h = await habiller(m, brief, join(DOSSIER, 'habillage'));
+	const h = await habiller(m, brief, join(DOSSIER, 'habillage'), analyses);
 	console.log(`habillage :${h.resume || ' rien à ajouter'} — ${h.montage.images.filter((i) => i.auto).map((i) => `${i.video ? 'site' : 'logo'}@${i.debut.toFixed(1)}s`).join(' ')} ${h.montage.encarts.map((e) => `étapes@${e.debut.toFixed(1)}s(${e.etapes.length}, ${e.captures.length} images)`).join(' ')} — valide : ${valider(h.montage).ok}`);
 }
 
@@ -610,7 +610,7 @@ async function principal() {
 	if (abonnementClaude() && planUtilise) {
 		await etat({ etape: 'l’IA ajoute logos et animations si utile', progression: 0.95 });
 		try {
-			const h = await habiller(r.montage, brief, join(DOSSIER, 'habillage'));
+			const h = await habiller(r.montage, brief, join(DOSSIER, 'habillage'), analyses);
 			const vh = valider(h.montage);
 			if (vh.ok) r = { ...r, montage: vh.montage, resume: r.resume + h.resume };
 			else console.log('habillage refusé :', vh.erreurs.slice(0, 2).join(' ; '));

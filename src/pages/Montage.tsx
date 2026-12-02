@@ -489,7 +489,8 @@ export default function PageMontage({ id }: { id: string }) {
 						</div>
 					</aside>
 				)}
-				<div className="min-h-0 min-w-0 flex-1">
+				{/* L'aperçu reste touchable (lecture, plein écran) même quand un panneau est ouvert par-dessus */}
+				<div className="relative z-[25] min-h-0 min-w-0 flex-1">
 					<Apercu ref={apercu} montage={montage} medias={medias} audios={audios} onTemps={surTemps} />
 				</div>
 			</div>

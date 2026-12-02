@@ -7,6 +7,7 @@ import { longueurPlan, type Brief } from './brief';
 import { affinerPassage } from './affiner';
 import { gardeFous } from './gardefous';
 import { caleSurBeat, fusionner, placer } from './plan';
+import { STYLE_BAS, STYLE_COURT, STYLE_LONG, decouperLignes } from './decoupage';
 import { sansChevauchement } from './derushage';
 import {
 	Montage,
@@ -238,8 +239,9 @@ function lignesSousTitres(
 	motsCles: string[] = []
 ): LigneSousTitre[] {
 	const cles = new Set(motsCles.flatMap((k) => normaliserMot(k).split(' ')).filter((m) => m.length >= 3));
-	const maxMots = modele === 'reels' ? 5 : modele === 'court' ? 4 : 9;
-	const maxCar = modele === 'reels' ? 30 : modele === 'court' ? 24 : 42;
+	// Règles des sous-titreurs pro (voir src/montage/decoupage.ts) : mots jamais coupés, lignes
+	// qui ne finissent pas sur un petit mot, vitesse de lecture respectée.
+	const options = modele === 'reels' ? STYLE_BAS : modele === 'court' ? STYLE_COURT : STYLE_LONG;
 	const lignes: LigneSousTitre[] = [];
 	for (const p of places) {
 		const a = analyses[p.clip.rush_id];
@@ -248,27 +250,18 @@ function lignesSousTitres(
 		const vers = (t: number) => Math.max(p.debut, Math.min(p.debut + p.duree, p.debut + (t - p.clip.entree) / p.clip.vitesse));
 		const mots = a.phrases
 			.flatMap((ph) => (ph.mots.length ? ph.mots : [{ debut: ph.debut, fin: ph.fin, texte: ph.texte }]))
-			.filter((m) => m.debut >= p.clip.entree - 0.05 && m.fin <= p.clip.sortie + 0.05 && !HESITATIONS.test(m.texte.trim()));
-		let cur: { debut: number; fin: number; texte: string }[] = [];
-		const vider = () => {
-			if (!cur.length) return;
+			.filter((m) => m.debut >= p.clip.entree - 0.05 && m.fin <= p.clip.sortie + 0.05 && !HESITATIONS.test(m.texte.trim()))
+			.map((m) => ({ debut: vers(m.debut), fin: vers(m.fin), texte: m.texte }));
+		for (const l of decouperLignes(mots, options, p.debut + p.duree)) {
 			lignes.push({
 				id: nid('st'),
-				debut: vers(cur[0].debut),
-				fin: Math.min(vers(cur[cur.length - 1].fin) + 0.15, p.debut + p.duree),
-				texte: cur.map((m) => m.texte.trim()).join(' '),
-				mots: cur.map((m) => ({ debut: vers(m.debut), fin: vers(m.fin), texte: m.texte.trim() })),
-				cle: cur.some((m) => cles.has(normaliserMot(m.texte)))
+				debut: l.debut,
+				fin: l.fin,
+				texte: l.mots.map((m) => m.texte).join(' '),
+				mots: l.mots.map((m) => ({ debut: m.debut, fin: m.fin, texte: m.texte })),
+				cle: l.mots.some((m) => cles.has(normaliserMot(m.texte)))
 			});
-			cur = [];
-		};
-		for (const m of mots) {
-			const longueur = cur.map((x) => x.texte).join(' ').length + m.texte.length;
-			if (cur.length >= maxMots || longueur > maxCar || (cur.length && m.debut - cur[cur.length - 1].fin > 0.6)) vider();
-			cur.push(m);
-			if (/[.!?]$/.test(m.texte.trim())) vider();
 		}
-		vider();
 	}
 	return lignes;
 }
@@ -461,7 +454,8 @@ export function construireMontage(e: Entrees): Resultat {
 	const textes: Texte[] = [];
 	const titre = (e.plan?.titre || brief.titre || e.titreProjet || '').trim();
 	if (titre && dureeTotale > 3) {
-		textes.push({ id: nid('t'), debut: 0.3, duree: Math.min(3.2, dureeTotale * 0.3), texte: titre, style: 'titre', position: 'centre', animation: brief.rythme === 'dynamique' ? 'pop' : 'fondu', couleur: '#ffffff', taille: 1, traductions: {} });
+		// Le titre ne se pose pas sur un visage : en haut quand on commence face caméra.
+		textes.push({ id: nid('t'), debut: 0.3, duree: Math.min(3.2, dureeTotale * 0.3), texte: titre, style: 'titre', position: passages[0]?.parole ? 'haut' : 'centre', animation: brief.rythme === 'dynamique' ? 'pop' : 'fondu', couleur: '#ffffff', taille: 1, traductions: {} });
 	}
 	let dernierLieu = '';
 	places.forEach((p, i) => {
@@ -495,7 +489,7 @@ export function construireMontage(e: Entrees): Resultat {
 	const lignes = lignesSousTitres(places, e.analyses, 'reels', motsCles);
 
 	const musiques = musiqueChoisie && dureeTotale > 1
-		? [{ id: nid('m'), musique_id: musiqueChoisie.id, debut: 0, entree: 0, duree: Math.min(dureeTotale, musiqueChoisie.duree || dureeTotale), volume: parole.length ? 0.55 : 0.8, fondu_entree: 0.8, fondu_sortie: Math.min(3, dureeTotale / 4), ducking: true, niveau_ducking: 0.22 }]
+		? [{ id: nid('m'), musique_id: musiqueChoisie.id, debut: 0, entree: 0, duree: Math.min(dureeTotale, musiqueChoisie.duree || dureeTotale), volume: parole.length ? 0.4 : 0.7, fondu_entree: 0.8, fondu_sortie: Math.min(3, dureeTotale / 4), ducking: true, niveau_ducking: 0.25 }]
 		: [];
 
 	// Garde-fous : jamais de texte trop long ni de ligne vide ou à l'envers (le montage serait refusé).

@@ -462,8 +462,31 @@ export function PanneauTexte({ ctx }: { ctx: Contexte }) {
 
 // ------------------------------------------------------------------ Audio
 
+/** Écoute d'un morceau avant de le choisir (un seul à la fois, arrêté en quittant le panneau). */
+let lecteurEcoute: HTMLAudioElement | null = null;
+function arreterEcoute() {
+	lecteurEcoute?.pause();
+	lecteurEcoute = null;
+}
+
 export function PanneauAudio({ ctx }: { ctx: Contexte }) {
 	const sel = useEditeur((e) => e.selection);
+	const [ecoute, setEcoute] = useState<string | null>(null);
+	useEffect(() => () => arreterEcoute(), []);
+	const ecouter = (m: { id: string; url: string }) => {
+		if (ecoute === m.id) {
+			arreterEcoute();
+			setEcoute(null);
+			return;
+		}
+		arreterEcoute();
+		const a = new Audio(m.url);
+		a.volume = 0.8;
+		a.onended = () => setEcoute((x) => (x === m.id ? null : x));
+		void a.play().catch(() => setEcoute(null));
+		lecteurEcoute = a;
+		setEcoute(m.id);
+	};
 	const mu = (sel?.type === 'musique' ? ctx.montage.musiques.find((x) => x.id === sel.id) : undefined) ?? ctx.montage.musiques[0];
 	const nom = (id: string) => ctx.musiques.find((m) => m.id === id)?.nom ?? 'Musique';
 	const changerMorceau = (musiqueId: string) => {
@@ -471,7 +494,8 @@ export function PanneauAudio({ ctx }: { ctx: Contexte }) {
 		const fin = placer(ctx.montage.clips).reduce((s, p) => Math.max(s, p.debut + p.duree), 0);
 		modifier((m) => {
 			const autres = mu ? m.musiques.filter((x) => x.id !== mu.id) : m.musiques;
-			const base = mu ?? { id: nid('m'), debut: 0, entree: 0, volume: m.parole.length ? 0.55 : 0.8, fondu_entree: 0.8, fondu_sortie: 2, ducking: true, niveau_ducking: 0.22 };
+			// Musique de fond : discrète, et encore plus basse quand on parle (≈ -20 dB sous la voix).
+			const base = mu ?? { id: nid('m'), debut: 0, entree: 0, volume: m.parole.length ? 0.4 : 0.7, fondu_entree: 0.8, fondu_sortie: 2, ducking: true, niveau_ducking: 0.25 };
 			return { ...m, musiques: [...autres, { ...base, musique_id: musiqueId, entree: 0, duree: Math.max(1, Math.min(fin || 30, choix?.duree ?? fin)) }] };
 		});
 	};
@@ -506,15 +530,42 @@ export function PanneauAudio({ ctx }: { ctx: Contexte }) {
 				<p className="text-sm text-doux">Pas encore de musique. Choisis un morceau ci-dessous.</p>
 			)}
 			<div>
-				<Titre>{mu ? 'Changer de morceau (1 clic)' : 'Ajouter un morceau'}</Titre>
+				<Titre>{mu ? 'Changer de morceau' : 'Ajouter un morceau'}</Titre>
+				<p className="mb-2 text-xs text-doux">Touche ▶ pour écouter, puis « {mu ? 'Utiliser' : 'Ajouter'} » pour le mettre dans le montage.</p>
 				{ctx.musiques.length === 0 && <p className="text-sm text-doux">Ta bibliothèque est vide : ajoute tes musiques libres de droits dans « Musiques » (menu des projets).</p>}
 				<div className="space-y-2">
-					{proposees.slice(0, 8).map((m) => (
-						<button key={m.id} className="flex w-full items-center justify-between gap-3 rounded-xl bg-surface-2 px-4 py-3 text-left hover:bg-ligne" onClick={() => changerMorceau(m.id)}>
-							<span className="min-w-0 truncate">{m.nom}</span>
-							<span className="shrink-0 text-xs text-doux">{ctx.alternatives.some((a) => a.id === m.id) ? 'Proposée · ' : ''}{(() => { const b = ctx.musiques.find((x) => x.id === m.id)?.bpm; return b ? `${Math.round(b)} BPM` : ''; })()}</span>
-						</button>
-					))}
+					{proposees.slice(0, 12).map((m) => {
+						const biblio = ctx.musiques.find((x) => x.id === m.id);
+						return (
+							<div key={m.id} className="flex w-full items-center gap-3 rounded-xl bg-surface-2 py-2 pr-2 pl-2">
+								<button
+									className={`grid size-11 shrink-0 place-items-center rounded-full ${ecoute === m.id ? 'bg-accent text-white' : 'bg-surface text-texte'}`}
+									onClick={() => biblio && ecouter(biblio)}
+									aria-label={ecoute === m.id ? 'Arrêter l’écoute' : `Écouter ${m.nom}`}
+								>
+									{ecoute === m.id ? '❚❚' : '▶'}
+								</button>
+								<span className="min-w-0 flex-1">
+									<span className="block truncate">{m.nom}</span>
+									<span className="block text-xs text-doux">
+										{ctx.alternatives.some((a) => a.id === m.id) ? 'Proposée · ' : ''}
+										{biblio?.ambiances?.slice(0, 2).join(', ')}
+									</span>
+								</span>
+								<button
+									className="min-h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-semibold text-white"
+									onClick={() => {
+										arreterEcoute();
+										setEcoute(null);
+										changerMorceau(m.id);
+										ctx.message(mu ? 'Musique changée.' : 'Musique ajoutée au montage.');
+									}}
+								>
+									{mu ? 'Utiliser' : 'Ajouter'}
+								</button>
+							</div>
+						);
+					})}
 				</div>
 			</div>
 		</div>

@@ -84,6 +84,15 @@
 - À l'export, la machine GitHub ne garde que les passages utilisés, à la taille de l'export (4K par défaut), HDR converti, puis rend.
 - Plus de préparation sur l'iPad à l'export ; FFmpeg s'installe sans bloquer (`traitement/installer-ffmpeg.sh`).
 
+## Check-up du 2 décembre 2026
+- Banc d'essai (`node outils/banc-essai/banc.mjs`) : l'app tourne en local avec un serveur simulé et un navigateur
+  parcourt les écrans sur iPad vertical/horizontal et iPhone (boutons cachés, trop petits, recouverts, erreurs).
+- Corrigé : bouton plein écran (trop petit, caché par les panneaux) → plein écran « maison » + boutons dans les coins
+  de l'image ; volume de la musique ignoré par Safari (iPad/iPhone) → son via Web Audio ; musique : écouter avant
+  d'ajouter ; sous-titres : mots jamais coupés (« rendez-vous »), lignes selon le sens ; bouton Musiques trop petit.
+- Règles de montage (skill `regles-montage`) appliquées : mise en avant floutée au lieu d'incrustations sur le visage,
+  logos dans le coin opposé au visage, titre hors du visage, musique ≈ -20 dB sous la voix, volume final -14 LUFS.
+
 ## Limites connues (choix du 0 €)
 - En envoi complet (secours), l'original est remplacé par une version 1080p après conversion.
 - Rendu de l'export sur GitHub : environ 1 à 2 fois la durée de la vidéo en 1080p, nettement plus en 4K.

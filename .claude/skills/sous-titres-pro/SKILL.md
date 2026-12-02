@@ -13,6 +13,9 @@ Le découpage et l'animation sont faits automatiquement par l'app ; **ton rôle 
 - **En bas de l'image et pas trop gros** (environ 5 % de la hauteur) : ils ne doivent pas prendre de place ni cacher l'image. En vertical, juste au-dessus de la zone des boutons des réseaux sociaux.
 - Police grasse sans empattement, blanc avec un contour noir fin et une ombre douce.
 - Les sous-titres sont posés EN DERNIER, sur le montage terminé, exactement sur la voix gardée.
+- Découpage automatique selon les règles des sous-titreurs pro (voir la skill regles-montage, § 5) : un mot n'est jamais
+  coupé (« rendez-vous », « l'app »), une ligne ne finit pas sur « de », « la », « pour »…, coupe sur la ponctuation
+  puis sur les pauses, 17 caractères par seconde au plus, 0,8 s minimum à l'écran.
 - Chaque ligne apparaît avec un petit « pop » (léger agrandissement), calée exactement sur la voix.
 - Pas de ponctuation finale, pas d'emoji, pas de majuscules partout.
 

@@ -154,7 +154,7 @@ function Video({
 				</AbsoluteFill>
 			)}
 			<AbsoluteFill>{lecture(volume, style)}</AbsoluteFill>
-			{sonSepare && <Audio src={src} trimBefore={Math.round(debutFichier * fps)} playbackRate={vitesse} volume={volume} />}
+			{sonSepare && <Audio src={src} trimBefore={Math.round(debutFichier * fps)} playbackRate={vitesse} volume={volume} useWebAudioApi />}
 		</>
 	);
 	return gel ? <Freeze frame={0}>{contenu}</Freeze> : contenu;
@@ -204,6 +204,25 @@ export function zoomAccent(accents: Clip['accents'], t: number): number {
 	return 1;
 }
 
+/**
+ * « Mise en avant » (règle : jamais d'incrustation posée sur un visage) : l'image du dessous est floutée
+ * et assombrie, et ce qu'on montre arrive en grand au centre. La voix continue ; le regard va droit dessus.
+ */
+function MiseEnAvant({ frame, fps, duree, children }: { frame: number; fps: number; duree: number; children: ReactNode }) {
+	const entree = interpolate(frame, [0, 0.35 * fps], [0, 1], { extrapolateRight: 'clamp' });
+	const sortie = interpolate(frame, [duree * fps - 0.3 * fps, duree * fps], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+	const pop = spring({ frame, fps, config: { damping: 16, stiffness: 170 } });
+	const { height } = useVideoConfig();
+	const flou = `blur(${(22 * entree * sortie).toFixed(1)}px) brightness(${1 - 0.42 * entree * sortie})`;
+	return (
+		<AbsoluteFill>
+			<AbsoluteFill style={{ backdropFilter: flou, WebkitBackdropFilter: flou }} />
+			{/* Un peu au-dessus du centre : la zone des sous-titres (en bas) reste libre */}
+			<AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', paddingBottom: height * 0.14, paddingTop: height * 0.04, opacity: sortie, transform: `scale(${0.86 + 0.14 * pop})` }}>{children}</AbsoluteFill>
+		</AbsoluteFill>
+	);
+}
+
 function PlanSuperpose({ s, medias, look, apercu }: { s: Superposition; medias: Record<string, Media>; look: Montage['look']; apercu?: boolean }) {
 	const frame = useCurrentFrame();
 	const { fps, width, height } = useVideoConfig();
@@ -211,31 +230,16 @@ function PlanSuperpose({ s, medias, look, apercu }: { s: Superposition; medias: 
 	const opacite = interpolate(frame, [0, 0.2 * fps, duree * fps - 0.2 * fps, duree * fps], [0, 1, 1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
 	const l = renduLook(look);
 	if (s.style === 'carte') {
-		// Vignette arrondie en haut de l'image : on voit à la fois la personne qui parle et ce qu'elle montre.
-		const arrivee = spring({ frame, fps, config: { damping: 18, stiffness: 160 } });
-		const depart = interpolate(frame, [duree * fps - 0.25 * fps, duree * fps], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+		// Mise en avant : la personne qui parle est floutée derrière, le plan montré arrive en grand au centre.
 		const portrait = height > width;
-		const largeur = width * (portrait ? 0.9 : 0.46);
-		const hauteur = portrait ? Math.min(height * 0.36, largeur * 0.75) : largeur * 0.5625;
+		const largeur = width * (portrait ? 0.86 : 0.7);
+		const hauteur = portrait ? Math.min(height * 0.5, largeur * 1.25) : Math.min(height * 0.7, largeur * 0.5625);
 		return (
-			<AbsoluteFill style={{ alignItems: 'center', justifyContent: 'flex-start', paddingTop: height * (portrait ? 0.07 : 0.06) }}>
-				<div
-					style={{
-						width: largeur,
-						height: hauteur,
-						borderRadius: Math.min(width, height) * 0.035,
-						overflow: 'hidden',
-						position: 'relative',
-						boxShadow: '0 18px 50px rgba(0,0,0,0.45)',
-						border: `${Math.max(2, width * 0.004)}px solid rgba(255,255,255,0.9)`,
-						transform: `translateY(${(1 - arrivee) * -40 + depart * -30}px) scale(${0.9 + 0.1 * arrivee})`,
-						opacity: Math.min(arrivee * 1.4, 1 - depart),
-						filter: l.filtre
-					}}
-				>
+			<MiseEnAvant frame={frame} fps={fps} duree={duree}>
+				<div style={{ width: largeur, height: hauteur, borderRadius: Math.min(width, height) * 0.03, overflow: 'hidden', position: 'relative', boxShadow: '0 24px 70px rgba(0,0,0,0.55)', filter: l.filtre }}>
 					<Video media={mediaDe(medias, s.id, s.rush_id)} entree={s.entree} vitesse={s.vitesse} volume={s.volume} cadrage={s.cadrage} apercu={apercu} />
 				</div>
-			</AbsoluteFill>
+			</MiseEnAvant>
 		);
 	}
 	return (
@@ -435,27 +439,16 @@ function ImageVue({ im: brut, url }: { im: ImageEcran; url: string }) {
 		filter: 'drop-shadow(0 6px 18px rgba(0,0,0,0.45))'
 	};
 	if (im.cadre === 'carte') {
-		// Capture (site, app) en vignette arrondie : on voit en même temps la personne qui parle.
+		// Capture (site, app) mise en avant : grande au centre, la personne qui parle floutée derrière.
 		const portrait = height > width;
-		const largeur = width * (portrait ? 0.88 : 0.5);
-		const haut = height * (portrait ? 0.08 : 0.07);
+		const largeur = width * (portrait ? 0.88 : 0.72);
+		const media: CSSProperties = { width: '100%', maxHeight: height * 0.7, objectFit: 'contain', display: 'block' };
 		return (
-			<AbsoluteFill style={{ alignItems: portrait ? 'center' : 'flex-end', justifyContent: 'flex-start', paddingTop: haut, paddingRight: portrait ? 0 : marge }}>
-				<div
-					style={{
-						width: largeur,
-						borderRadius: Math.min(width, height) * 0.03,
-						overflow: 'hidden',
-						background: '#fff',
-						boxShadow: '0 22px 60px rgba(0,0,0,0.5)',
-						border: `${Math.max(2, width * 0.003)}px solid rgba(255,255,255,0.95)`,
-						transform: `translateY(${(1 - arrivee) * -30}px) scale(${0.92 + 0.08 * arrivee})`,
-						opacity: Math.min(1, arrivee * 1.3) * depart
-					}}
-				>
-					{im.video ? <OffthreadVideo src={url} muted style={{ width: '100%', display: 'block' }} /> : <Img src={url} style={{ width: '100%', display: 'block' }} />}
+			<MiseEnAvant frame={frame} fps={fps} duree={im.duree}>
+				<div style={{ width: largeur, borderRadius: Math.min(width, height) * 0.025, overflow: 'hidden', background: '#fff', boxShadow: '0 24px 70px rgba(0,0,0,0.55)' }}>
+					{im.video ? <OffthreadVideo src={url} muted style={media} /> : <Img src={url} style={media} />}
 				</div>
-			</AbsoluteFill>
+			</MiseEnAvant>
 		);
 	}
 	if (im.cadre === 'pastille') {
@@ -495,7 +488,7 @@ function EncartVue({ e, audios }: { e: Encart; audios: Record<string, string> })
 	const telephoneH = (portrait ? height * 0.36 : height * 0.62);
 	const telephoneL = telephoneH * 0.48;
 	return (
-		<AbsoluteFill style={{ alignItems: portrait ? 'center' : 'flex-end', justifyContent: 'flex-start', padding: portrait ? `${height * 0.06}px 0 0` : `${height * 0.08}px ${width * 0.04}px 0 0`, opacity: sortie }}>
+		<MiseEnAvant frame={frame} fps={fps} duree={e.duree}>
 			<div
 				style={{
 					display: 'flex',
@@ -507,8 +500,8 @@ function EncartVue({ e, audios }: { e: Encart; audios: Record<string, string> })
 					background: 'rgba(15,15,20,0.78)',
 					backdropFilter: 'blur(14px)',
 					boxShadow: '0 24px 60px rgba(0,0,0,0.45)',
-					transform: `translateY(${(1 - entree) * -40}px) scale(${0.94 + 0.06 * entree})`,
-					maxWidth: portrait ? width * 0.92 : width * 0.56
+					opacity: sortie,
+					maxWidth: portrait ? width * 0.92 : width * 0.72
 				}}
 			>
 				{capture && (
@@ -535,15 +528,18 @@ function EncartVue({ e, audios }: { e: Encart; audios: Record<string, string> })
 					})}
 				</div>
 			</div>
-		</AbsoluteFill>
+		</MiseEnAvant>
 	);
 }
 
 // ------------------------------------------------------------------ musique
 
-function PisteMusique({ m, url, parole, fps }: { m: Montage['musiques'][number]; url: string; parole: [number, number][]; fps: number }) {
+function PisteMusique({ m, url, parole, fps, apercu }: { m: Montage['musiques'][number]; url: string; parole: [number, number][]; fps: number; apercu?: boolean }) {
+	// useWebAudioApi : sur iPad / iPhone, Safari ignore le volume d'un lecteur audio (toujours 100 %) ;
+	// en passant par la table de mixage du navigateur (Web Audio), le volume réglé est respecté.
 	return (
 		<Audio
+			useWebAudioApi={apercu}
 			src={url}
 			trimBefore={Math.round(m.entree * fps)}
 			volume={(f) => volumeMusique(m, parole, m.debut + f / fps)}
@@ -599,14 +595,14 @@ export function MontageVideo({ montage, medias, audios, apercu }: ProprietesMont
 			{montage.sons.map((v) =>
 				audios[v.son_id] ? (
 					<Sequence key={v.id} from={enImages(v.debut, fps)} durationInFrames={Math.max(1, enImages(v.duree, fps))}>
-						<Audio src={adresse(audios[v.son_id])} trimBefore={Math.round(v.entree * fps)} volume={v.volume} />
+						<Audio src={adresse(audios[v.son_id])} trimBefore={Math.round(v.entree * fps)} volume={v.volume} useWebAudioApi={apercu} />
 					</Sequence>
 				) : null
 			)}
 			{montage.musiques.map((m) =>
 				audios[m.musique_id] ? (
 					<Sequence key={m.id} from={enImages(m.debut, fps)} durationInFrames={Math.max(1, enImages(m.duree, fps))}>
-						<PisteMusique m={m} url={adresse(audios[m.musique_id])} parole={parole} fps={fps} />
+						<PisteMusique m={m} url={adresse(audios[m.musique_id])} parole={parole} fps={fps} apercu={apercu} />
 					</Sequence>
 				) : null
 			)}

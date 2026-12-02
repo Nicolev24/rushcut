@@ -16,7 +16,7 @@ sur une phrase importante, puis revient au cadre normal sur la phrase suivante :
 
 ## Plans de coupe (broll) : « plein » ou « carte »
 - `plein` : le plan d'ambiance remplit l'écran, la voix continue. Pour montrer un lieu, un geste, un produit.
-- `carte` : le plan apparaît en vignette arrondie dans le haut de l'image, au-dessus du visage, avec une ombre — on voit en même temps la personne qui parle et ce qu'elle montre (comme une capture ou un exemple). Idéal pour une vidéo verticale face caméra quand il dit « regardez », « par exemple », « voilà le résultat ».
+- `carte` (« mise en avant ») : la personne qui parle est floutée et assombrie derrière, et le plan arrive en grand au centre, aux coins arrondis — sa voix continue. Jamais une petite vignette posée sur un visage. Idéal quand il dit « regardez », « par exemple », « voilà le résultat », ou pour montrer un écran, un produit, un détail.
 - Un plan de coupe dure 1,5 à 4 s. Jamais deux plans de coupe collés : on revient au visage entre les deux.
 
 ## Logos (« logos » d'un passage)

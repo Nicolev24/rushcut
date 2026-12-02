@@ -15,8 +15,8 @@ export const SKILL_DERUSHAGE = skill('derushage-monteur');
 /** Habillage automatique : logos, site filmé, étapes dans une app — décidés en lisant le montage fini. */
 export const SKILL_HABILLAGE = skill('habillage-auto');
 
-/** Le manuel complet du monteur : réflexion, sous-titres, animations. */
-export const MANUEL_MONTEUR = [skill('monteur-video'), skill('sous-titres-pro'), skill('animations-montage')].join('\n\n');
+/** Le manuel complet du monteur : réflexion, règles de montage (référence), sous-titres, animations. */
+export const MANUEL_MONTEUR = [skill('monteur-video'), skill('regles-montage'), skill('sous-titres-pro'), skill('animations-montage')].join('\n\n');
 
 /** Message système court : le manuel va dans la demande (un long message système déclenchait le filtre de sécurité). */
 export const SYSTEME_COURT = 'Tu es le monteur vidéo professionnel de Nicolas. Tu réponds uniquement en JSON, en français.';

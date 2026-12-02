@@ -7,7 +7,8 @@ import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path';
 import type { Montage } from '../src/montage/schema';
 import type { Brief } from '../src/montage/brief';
-import { placerHabillage, type ElementHabillage } from '../src/montage/habillage';
+import { placerHabillage, sujetA, type ElementHabillage } from '../src/montage/habillage';
+import type { AnalyseRush } from '../src/montage/analyse';
 import { api, claudeJsonRepli, lancer, postJson } from './commun';
 import { SKILL_HABILLAGE } from './regles';
 
@@ -389,7 +390,7 @@ export async function filmerSite(site: string, page: string, cible: string[], do
 }
 
 /** Fabrique les éléments décidés et les pose dans le montage. Renvoie le montage et un mot pour Nicolas. */
-export async function habiller(m: Montage, brief: Brief, dossier: string): Promise<{ montage: Montage; resume: string }> {
+export async function habiller(m: Montage, brief: Brief, dossier: string, analyses: Record<string, AnalyseRush> = {}): Promise<{ montage: Montage; resume: string }> {
 	const { images } = await api<{ images: { id: string; nom: string; type_mime: string | null }[] }>('/images');
 	const logos = images.filter((i) => i.type_mime?.startsWith('image/'));
 	let elements: ElementHabillage[] = [];
@@ -439,7 +440,7 @@ export async function habiller(m: Montage, brief: Brief, dossier: string): Promi
 		}
 	}
 	await rm(dossier, { recursive: true, force: true }).catch(() => undefined);
-	const montage = placerHabillage(m, faits);
+	const montage = placerHabillage(m, faits, (t) => sujetA(m, analyses, t));
 	const n = (montage.images.filter((i) => i.auto).length + montage.encarts.filter((x) => x.auto).length) as number;
 	const resume = n ? ` J’ai ajouté ${n} élément${n > 1 ? 's' : ''} à l’écran (${faits.map((f) => (f.type === 'logo' ? `logo ${f.marque}` : f.type === 'site' ? `le site ${domaine(f.site)}` : `les étapes dans ${f.app}`)).join(', ')}).` : '';
 	return { montage, resume: resume + (notes.length ? ` (Pas pu : ${notes.join(' ; ')}.)` : '') };

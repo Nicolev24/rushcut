@@ -126,6 +126,17 @@ async function principal() {
 			}
 		}
 	});
+	// Niveau sonore final homogène, comme les plateformes l'attendent (≈ -14 LUFS, crêtes ≤ -1,5 dB) :
+	// ni trop faible sur un téléphone, ni écrasé. La vidéo n'est pas recompressée.
+	await etat({ etape: 'réglage du volume final', progression: 0.91 });
+	try {
+		const normalise = join(DOSSIER, 'normalise.mp4');
+		await lancer('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', sortie, '-c:v', 'copy', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-movflags', '+faststart', normalise]);
+		const { rename } = await import('node:fs/promises');
+		await rename(normalise, sortie);
+	} catch (e) {
+		console.log('volume final non réglé :', (e as Error).message.slice(0, 160));
+	}
 	await etat({ etape: 'envoi de la vidéo', progression: 0.92 });
 	const taille = (await stat(sortie)).size;
 	await envoyerEnMorceaux(`/exports/${EXP}/resultat`, sortie);

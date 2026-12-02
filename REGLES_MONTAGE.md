@@ -59,3 +59,10 @@ sous-titres-pro, animations-montage), lues par Claude à chaque analyse et à ch
 6. **Animations** : zooms d'accent, logos de la bibliothèque (page Musiques et logos) quand on en parle.
 Le travail de Claude n'est jamais jeté pour un détail (valeur inconnue = retirée), et le secours sans IA n'utilise
 lui aussi que les prises gardées.
+
+## Référence complète (2 décembre 2026)
+Toutes les règles (Murch, raccords, rythme, son, sous-titres, incrustations et visages, couleurs, formats,
+check-list) sont dans la skill `.claude/skills/regles-montage/SKILL.md`, donnée à Claude à chaque montage.
+Appliquées dans le code : découpage des sous-titres (`src/montage/decoupage.ts`), « mise en avant » floutée
+pour les captures et plans montrés (`Composition.tsx`), logos dans le coin opposé au visage
+(`src/montage/habillage.ts`), titre hors du visage, musique ≈ -20 dB sous la voix, volume final -14 LUFS (export).
