@@ -43,7 +43,11 @@ export interface InfoMusique {
 export interface InfoImage {
 	id: string;
 	nom: string;
+	/** Type du fichier : seules les images fixes servent de logo (une capture vidéo de site n'en est pas un). */
+	type_mime?: string | null;
 }
+
+export const estLogo = (i: InfoImage) => !i.type_mime || i.type_mime.startsWith('image/');
 
 export interface PassageIA {
 	rush_id: string;
@@ -441,7 +445,7 @@ export function construireMontage(e: Entrees): Resultat {
 
 	// Logos et images (bibliothèque) : avec retenue, jamais deux en même temps, un toutes les 8 s au plus.
 	const images: Montage['images'] = [];
-	const imagesConnues = new Set((e.images ?? []).map((x) => x.id));
+	const imagesConnues = new Set((e.images ?? []).filter(estLogo).map((x) => x.id));
 	places.forEach((pl, i) => {
 		for (const l of passages[i]?.ia?.logos ?? []) {
 			if (!imagesConnues.has(l.image_id)) continue;

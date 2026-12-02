@@ -5,6 +5,9 @@ import { cpus } from 'node:os';
 import { join, resolve } from 'node:path';
 import { bundle } from '@remotion/bundler';
 import { renderMedia, selectComposition } from '@remotion/renderer';
+import { analyserSonde, argumentsPassage } from './sonde.mjs';
+
+const COTE: Record<string, number> = { '720p': 1280, '1080p': 1920, '4k': 3840 };
 import { Montage } from '../src/montage/schema';
 import { Definitif, api, envoyerEnMorceaux, lancer, marquerSignale, postJson, telecharger, verifierApi } from './commun';
 
@@ -36,6 +39,7 @@ async function principal() {
 		if (seg?.type === 'segment') medias[plan.id] = { url: seg.url, decalage: plan.entree };
 	}
 	for (const [id, m] of Object.entries(infos.medias)) if (m.type === 'rush') medias[id] = { url: m.url, decalage: 0 };
+	const plansDe = (rushId: string) => [...montage.clips, ...montage.superpositions].filter((p) => p.rush_id === rushId && !medias[p.id]);
 	const manque = montage.clips.find((c) => !medias[c.id] && !medias[c.rush_id]);
 	if (manque) throw Object.assign(new Error('passage manquant'), { fr: 'Un passage du montage n’a pas été envoyé par ton appareil. Relance l’export en gardant l’app ouverte.' });
 
@@ -50,6 +54,26 @@ async function principal() {
 		await etat({ etape: 'récupération des vidéos', progression: 0.02 + (0.04 * i) / Math.max(1, entrees.length) });
 		const nom = `v_${cle}.mp4`;
 		await telecharger(m.url, join(pub, nom));
+		// Vidéo entière (original en pleine qualité) : on n'en garde que la partie utilisée, prête pour le rendu.
+		const plans = plansDe(cle);
+		if (plans.length) {
+			await etat({ etape: 'préparation des vidéos en pleine qualité', progression: 0.02 + (0.04 * i) / Math.max(1, entrees.length) });
+			try {
+				const sonde = JSON.parse(await lancer('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', join(pub, nom)]));
+				const info = analyserSonde(sonde);
+				const debutU = Math.max(0, Math.min(...plans.map((p) => p.entree)) - 1);
+				const finU = Math.min(info.duree || Infinity, Math.max(...plans.map((p) => p.sortie)) + 1);
+				const prepare = join(pub, `p_${cle}.mp4`);
+				await lancer('ffmpeg', argumentsPassage(info, { source: join(pub, nom), sortie: prepare, debut: debutU, duree: finU - debutU, cote: COTE[infos.export.qualite] ?? 1920, fps: infos.export.fps }));
+				await rm(join(pub, nom), { force: true });
+				const { rename } = await import('node:fs/promises');
+				await rename(prepare, join(pub, nom));
+				m.decalage = debutU;
+				console.log(`vidéo préparée : ${info.largeur}x${info.hauteur}${info.hdr ? ` ${info.hdr}` : ''} → ${(finU - debutU).toFixed(1)} s utiles`);
+			} catch (e) {
+				console.log('préparation impossible, vidéo utilisée telle quelle :', (e as Error).message.slice(0, 200));
+			}
+		}
 		if (infos.export.options?.debruitage) {
 			// Réduction du bruit de fond et du vent (filtre passe-haut + débruitage FFmpeg).
 			const brut = join(pub, `brut_${cle}.mp4`);

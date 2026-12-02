@@ -78,6 +78,12 @@
 - Workflow « Ajouter des musiques » (`musiques.yml`) : morceaux Mixkit sous licence gratuite (sans crédit ; vidéos en ligne,
   réseaux, pub en ligne ; PAS télé, radio, CD/DVD, jeux vidéo), genres adaptés aux vidéos pro seulement, ajoutés à la bibliothèque.
 
+## Export rapide en pleine qualité (2 décembre 2026)
+- Correctif : une capture vidéo (site filmé) n'est plus lue comme une image fixe (l'export plantait).
+- Dès que le montage existe, l'app envoie en arrière-plan les vidéos d'origine utilisées, telles quelles (sans recompression).
+- À l'export, la machine GitHub ne garde que les passages utilisés, à la taille de l'export (4K par défaut), HDR converti, puis rend.
+- Plus de préparation sur l'iPad à l'export ; FFmpeg s'installe sans bloquer (`traitement/installer-ffmpeg.sh`).
+
 ## Limites connues (choix du 0 €)
 - En envoi complet (secours), l'original est remplacé par une version 1080p après conversion.
 - Rendu de l'export sur GitHub : environ 1 à 2 fois la durée de la vidéo en 1080p, nettement plus en 4K.

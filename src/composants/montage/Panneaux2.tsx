@@ -1,12 +1,13 @@
 // Panneaux : bibliothèque de rushes, versions, IA (chat), traduction, export.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { appel, type Rush } from '../../api';
 import { ajouterSuperposition, insererRush, remplacerRush } from '../../editeur/actions';
 import { modifier, nid, selectionner, useEditeur } from '../../editeur/etat';
 import { garderEcranAllume } from '../../ecran';
 import { duree as fDuree, dateHeure, taille } from '../../format';
 import { originaux } from '../../local/file';
-import { associer, envoyerSegment, fabriquerSegment, type SegmentDemande } from '../../local/segments';
+import { associer, type SegmentDemande } from '../../local/segments';
+import { abonnerPleineQualite, envoyerPleineQualite, etatsPleineQualite, pleineQualiteFaite } from '../../local/pleineQualite';
 import type { Montage } from '../../montage/schema';
 import { versSrt } from '../../montage/srt';
 import { LANGUES } from './FormulaireBrief';
@@ -189,7 +190,13 @@ interface ExportInfo {
 }
 
 export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, onRetirerRushes }: { projetId: string; montageId: string; montage: Montage; rushes: Record<string, Rush>; onSauver: () => Promise<void>; onRetirerRushes: () => void }) {
-	const [qualite, setQualite] = useState<'720p' | '1080p' | '4k'>('1080p');
+	const [qualite, setQualite] = useState<'720p' | '1080p' | '4k'>('4k');
+	const envois = useSyncExternalStore(abonnerPleineQualite, etatsPleineQualite);
+	const utilisesIds = [...new Set([...montage.clips, ...montage.superpositions].map((c) => c.rush_id))];
+	const locaux = utilisesIds.map((id) => rushes[id]).filter((r) => r && r.source === 'local');
+	const prets = locaux.filter((r) => pleineQualiteFaite(r)).length;
+	const enEnvoi = locaux.map((r) => envois[r.id]).filter((e) => e && e.etat !== 'fini' && e.etat !== 'erreur');
+	const progresEnvoi = enEnvoi.length ? enEnvoi.reduce((t, e) => t + e!.progres, 0) / enEnvoi.length : 0;
 	const [fps, setFps] = useState(String(montage.fps));
 	const [langue, setLangue] = useState(montage.sous_titres.langue);
 	const [debruitage, setDebruitage] = useState(false);
@@ -235,15 +242,24 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 		}
 	}, [exports]);
 
-	async function envoyerPassages(exportId: string, segments: SegmentDemande[], fichiers: Record<string, File>) {
+	/** Les vidéos d'origine utilisées partent en pleine qualité (si ce n'est déjà fait), puis le rendu démarre. */
+	async function envoyerPassages(exportId: string, segments: SegmentDemande[], _fichiers: Record<string, File>) {
 		const liberer = garderEcranAllume();
 		try {
-			for (const [i, s] of segments.entries()) {
-				setEtape(`Préparation du passage ${i + 1}/${segments.length} sur ton appareil`);
-				const blob = await fabriquerSegment(fichiers[s.rush_id], s, qualite, Number(fps), (p) => setProgres((i + p * 0.6) / segments.length));
-				setEtape(`Envoi du passage ${i + 1}/${segments.length} (${taille(blob.size)})`);
-				await envoyerSegment(exportId, s.plan_id, blob, (p) => setProgres((i + 0.6 + p * 0.4) / segments.length));
+			const aEnvoyer = [...new Set(segments.map((s) => s.rush_id))].map((id) => rushes[id]).filter(Boolean);
+			setEtape('Envoi de tes vidéos en pleine qualité');
+			const suivi = setInterval(() => {
+				const e = etatsPleineQualite();
+				const l = aEnvoyer.map((r) => e[r.id]?.progres ?? 0);
+				setProgres(l.reduce((a, b) => a + b, 0) / Math.max(1, l.length));
+			}, 500);
+			try {
+				await envoyerPleineQualite(aEnvoyer);
+			} finally {
+				clearInterval(suivi);
 			}
+			const e = etatsPleineQualite();
+			if (aEnvoyer.some((r) => e[r.id]?.etat !== 'fini' && !r.original_envoye)) throw new Error('L’envoi d’une vidéo a échoué (connexion ?). Réessaie l’export.');
 			setEtape('Lancement du rendu');
 			await appel(`/exports/${exportId}/lancer`, { method: 'POST' });
 			setEtape(null);
@@ -347,7 +363,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 			</div>
 			<div>
 				<Titre>Qualité</Titre>
-				<Puces valeurs={['720p', '1080p', '4k'] as const} valeur={qualite} noms={{ '720p': '720p', '1080p': '1080p (conseillé)', '4k': '4K (plus long)' }} onChange={setQualite} />
+				<Puces valeurs={['720p', '1080p', '4k'] as const} valeur={qualite} noms={{ '720p': '720p', '1080p': '1080p', '4k': '4K (qualité maximale)' }} onChange={setQualite} />
 			</div>
 			<div>
 				<Titre>Images par seconde</Titre>
@@ -366,7 +382,25 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 					Télécharger les sous-titres (.srt)
 				</button>
 			)}
-			{avecLocales && <p className="text-sm text-doux">Les vidéos d’origine sont sur ton appareil : l’app va relire seulement les passages utilisés, en pleine qualité. Garde l’app ouverte pendant cette étape.</p>}
+			{avecLocales && (
+				<div className="rounded-2xl bg-surface-2 p-3 text-sm">
+					<p className="font-semibold">
+						Vidéos en pleine qualité : {prets}/{locaux.length} prête{prets > 1 ? 's' : ''} {prets === locaux.length ? '✓' : ''}
+					</p>
+					{enEnvoi.length > 0 ? (
+						<>
+							<div className="mt-2 h-2 overflow-hidden rounded-full bg-surface">
+								<div className="h-full rounded-full bg-accent transition-all" style={{ width: `${Math.max(3, progresEnvoi * 100)}%` }} />
+							</div>
+							<p className="mt-1 text-doux">Envoi en arrière-plan de tes vidéos d’origine, sans perte de qualité. Garde l’app ouverte : l’export sera ensuite rapide.</p>
+						</>
+					) : prets < locaux.length ? (
+						<p className="mt-1 text-doux">À l’export, l’app te demandera de choisir les vidéos d’origine qui manquent, puis les enverra telles quelles.</p>
+					) : (
+						<p className="mt-1 text-doux">Tout est prêt : l’export se fait directement sur la machine de rendu.</p>
+					)}
+				</div>
+			)}
 			{manquants ? (
 				<div className="space-y-2 rounded-2xl bg-alerte/10 p-4">
 					<p className="font-semibold">Choisis à nouveau ces vidéos d’origine :</p>

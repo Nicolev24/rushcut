@@ -144,3 +144,35 @@ export function argumentsFfmpeg(info, chemins) {
 		'-map', '[vo]', '-frames:v', '1', '-q:v', '5', chemins.vignettes
 	];
 }
+
+/**
+ * Export rapide en pleine qualité : depuis la vidéo d'origine, on ne garde que la partie utilisée
+ * (debut → debut + duree), à la taille de l'export, en H.264 SDR facile à relire image par image
+ * (le rendu va ainsi beaucoup plus vite qu'en lisant directement un original 4K HEVC HDR).
+ */
+export function argumentsPassage(info, { source, sortie, debut, duree, cote, fps }) {
+	const t = ajuster(info.largeur, info.hauteur, cote);
+	let filtre;
+	if (info.hdr) {
+		const c = info.couleurs;
+		const tin = info.hdr === 'HLG' ? 'arib-std-b67' : 'smpte2084';
+		const pin = c.primaires === 'bt709' ? 'bt709' : 'bt2020';
+		const min = c.matrice === 'bt709' ? 'bt709' : 'bt2020nc';
+		const rin = c.plage === 'pc' ? 'full' : 'limited';
+		filtre =
+			`zscale=w=${t.l}:h=${t.h}:filter=bicubic:tin=${tin}:pin=${pin}:min=${min}:rin=${rin}:t=linear:npl=100,` +
+			`format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,` +
+			`zscale=t=bt709:m=bt709:r=limited,format=yuv420p`;
+	} else filtre = `scale=${t.l}:${t.h}:flags=lanczos,format=yuv420p`;
+	const audio = info.index_audio !== null ? ['-map', `0:${info.index_audio}`, '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2'] : [];
+	return [
+		'-hide_banner', '-loglevel', 'error', '-y',
+		'-ss', String(Math.max(0, debut)), '-t', String(duree), '-i', source,
+		'-map', `0:${info.index_video}`, '-vf', `${filtre},fps=${fps}`,
+		// Qualité très haute (presque sans perte) et une image clé par seconde : relecture rapide et précise.
+		'-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', '-g', String(fps),
+		'-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+		...audio,
+		'-movflags', '+faststart', sortie
+	];
+}

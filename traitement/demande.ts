@@ -1,6 +1,6 @@
 // Construction de la demande de montage envoyée à Claude (partagée par le travail de montage et les tests).
 import type { AnalyseRush } from '../src/montage/analyse';
-import type { InfoImage, InfoMusique, InfoRush } from '../src/montage/auto';
+import { estLogo, type InfoImage, type InfoMusique, type InfoRush } from '../src/montage/auto';
 import type { Brief } from '../src/montage/brief';
 import { derusher, texteDerushage, type PassageCandidat } from '../src/montage/derushage';
 import { EFFETS, LOOKS, STYLES_TEXTE, TRANSITIONS } from '../src/montage/schema';
@@ -74,7 +74,7 @@ Musique : ${brief.musique || candidats.some((c) => c.ambiance) ? `oui${brief.mus
 ${musiques || '(aucune)'}
 
 ## Logos et images de Nicolas (à poser à l'écran avec RETENUE : quand on parle de cette marque ou de ce produit, ou une fois au début/à la fin ; jamais plus d'un toutes les 10 s)
-${images.map((i) => `- ${i.id} : « ${i.nom} »`).join('\n') || '(aucun)'}
+${images.filter(estLogo).map((i) => `- ${i.id} : « ${i.nom} »`).join('\n') || '(aucun)'}
 
 ## Dérushage (passages, dans l'ordre de tournage)
 ${texteDerushage(candidats, rushes, analyses)}

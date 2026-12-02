@@ -18,6 +18,7 @@ import type { Media } from '../montage/rendu/Composition';
 import { Montage as SchemaMontage, type Montage } from '../montage/schema';
 import { aller } from '../navigation';
 import { abonnerPreparations, associerOriginaux, lienOriginal, listePreparations } from '../local/file';
+import { envoyerPleineQualite } from '../local/pleineQualite';
 
 interface Reponse {
 	versions: VersionResume[];
@@ -256,6 +257,13 @@ export default function PageMontage({ id }: { id: string }) {
 		return m;
 	}, [rushes, versionOriginaux]);
 	const absents = montage ? [...new Set(montage.clips.map((c) => c.rush_id))].filter((id) => !medias[id]).map((id) => parId[id]).filter(Boolean) : [];
+	// Export rapide : dès qu'un montage est là, les vidéos d'origine utilisées partent en arrière-plan,
+	// en pleine qualité (sans recompression), pendant que tu regardes et retouches.
+	const utilises = montage ? [...new Set([...montage.clips, ...montage.superpositions].map((c) => c.rush_id))].sort().join(',') : '';
+	useEffect(() => {
+		if (!utilises) return;
+		void envoyerPleineQualite(utilises.split(',').map((id) => parId[id]).filter(Boolean));
+	}, [utilises, parId, versionOriginaux]);
 	const choixOriginaux = useRef<HTMLInputElement>(null);
 	const audios = useMemo(() => Object.fromEntries([...musiques.map((m) => [m.id, m.url]), ...sons.map((v) => [v.id, v.url]), ...images.map((i) => [i.id, i.url])]), [musiques, sons, images]);
 	const nomsMusiques = useMemo(() => Object.fromEntries(musiques.map((m) => [m.id, m.nom])), [musiques]);

@@ -413,7 +413,9 @@ function SousTitreReels({ ligne, enValeur, t, s, u }: { ligne: LigneSousTitre; e
 // ------------------------------------------------------------------ logos et images
 
 /** Logo à l'écran : arrive avec un petit rebond, repart en fondu, ombre douce. */
-function ImageVue({ im, url }: { im: ImageEcran; url: string }) {
+function ImageVue({ im: brut, url }: { im: ImageEcran; url: string }) {
+	// Une vidéo (ex. capture d'un site) ne doit jamais être lue comme une image fixe (le rendu échouait).
+	const im = /\.(mp4|mov|webm)(\?|$)/i.test(url) && !brut.video ? { ...brut, video: true } : brut;
 	const frame = useCurrentFrame();
 	const { fps, width, height } = useVideoConfig();
 	const fin = im.duree * fps;

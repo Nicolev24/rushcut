@@ -52,6 +52,9 @@ const FICHIERS_LOCAUX: Record<string, string> = {
 	'miniature.jpg': 'image/jpeg',
 	'vignettes.jpg': 'image/jpeg',
 	'audio.m4a': 'audio/mp4',
+	// Vidéo d'origine en pleine qualité (envoyée en arrière-plan pour un export rapide)
+	'original.mov': 'video/quicktime',
+	'original.mp4': 'video/mp4',
 	...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`planche${i + 1}.jpg`, 'image/jpeg']))
 };
 const MAX_ENVOI_DIRECT = 95 * 1024 * 1024;
@@ -155,6 +158,7 @@ async function rushPublic(env: Env, r: Rush) {
 		parts_faites: partsFaites,
 		metadonnees: r.metadonnees ? JSON.parse(r.metadonnees) : null,
 		analyse_le: (r as Rush & { analyse_le?: string | null }).analyse_le ?? null,
+		original_envoye: r.source === 'local' && Boolean(r.cle_original),
 		fiche: r.fiche ? JSON.parse(r.fiche) : null,
 		tri: r.tri ?? null,
 		miniature: r.cle_miniature ? await lienSigne(secret, r.cle_miniature, duree) : null,
@@ -349,7 +353,7 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 	}
 
 	// Petite copie fabriquée par l'appareil (rush « local »)
-	if ((p = /^\/rushes\/([a-z0-9]+)\/fichiers\/([a-z0-9]+\.(?:mp4|jpg|m4a))(\/debut|\/fin|\/parts\/\d+)?$/.exec(chemin))) {
+	if ((p = /^\/rushes\/([a-z0-9]+)\/fichiers\/([a-z0-9]+\.(?:mp4|jpg|m4a|mov))(\/debut|\/fin|\/parts\/\d+)?$/.exec(chemin))) {
 		const r = await lireRush(env, p[1]);
 		const nomFichier = p[2];
 		const type = FICHIERS_LOCAUX[nomFichier];
@@ -379,6 +383,19 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 			await env.FICHIERS.resumeMultipartUpload(cle, upload_id).complete(parts);
 			return json({ ok: true });
 		}
+	}
+
+	// L'original en pleine qualité est arrivé : l'export l'utilisera directement (plus rien à préparer sur l'appareil).
+	if ((p = /^\/rushes\/([a-z0-9]+)\/original-pret$/.exec(chemin)) && m === 'POST') {
+		const r = await lireRush(env, p[1]);
+		if (r.source !== 'local') throw new ErreurHttp(400, 'Ce rush n’est pas sur l’appareil.');
+		const { nom } = (await req.json()) as { nom?: string };
+		if (nom !== 'original.mov' && nom !== 'original.mp4') throw new ErreurHttp(400, 'Fichier refusé.');
+		const cle = dossierRush(r.projet_id, r.id) + nom;
+		const o = await env.FICHIERS.head(cle);
+		if (!o || o.size < r.taille * 0.98) throw new ErreurHttp(409, 'La vidéo d’origine n’est pas complète. Réessaie.');
+		await majRush(env, r.id, { cle_original: cle });
+		return json({ ok: true });
 	}
 
 	if ((p = /^\/rushes\/([a-z0-9]+)\/pret-local$/.exec(chemin)) && m === 'POST') {

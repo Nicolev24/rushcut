@@ -254,9 +254,9 @@ export async function routesAppPhase2(req: Request, env: Env, url: URL, chemin: 
 				.bind(id, projet.id, ligne.id, 'segments', 'segments', qualite, fps, c.langue ?? null, JSON.stringify({ ...montage, fps }), JSON.stringify({ debruitage: Boolean(c.debruitage) }), t, t)
 				.run();
 			// Les passages à fournir par l'appareil : plans tirés de vidéos restées sur l'appareil.
-			const rushes = await tous<{ id: string; nom_fichier: string; taille: number; source: string; cle_travail: string | null }>(
+			const rushes = await tous<{ id: string; nom_fichier: string; taille: number; source: string; cle_travail: string | null; cle_original: string | null }>(
 				env,
-				'select id, nom_fichier, taille, source, cle_travail from rushes where projet_id = ?',
+				'select id, nom_fichier, taille, source, cle_travail, cle_original from rushes where projet_id = ?',
 				projet.id
 			);
 			const parId = new Map(rushes.map((r) => [r.id, r]));
@@ -264,7 +264,8 @@ export async function routesAppPhase2(req: Request, env: Env, url: URL, chemin: 
 			const manquants = plans.filter((x) => !parId.has(x.rush_id));
 			if (manquants.length) throw new ErreurHttp(400, 'Le montage utilise une vidéo qui a été retirée du projet. Retire ce plan ou ajoute la vidéo.');
 			const segments = plans
-				.filter((x) => parId.get(x.rush_id)!.source === 'local')
+				// Vidéo restée sur l'appareil ET pas encore envoyée en pleine qualité : l'appareil fournit le passage.
+				.filter((x) => parId.get(x.rush_id)!.source === 'local' && !parId.get(x.rush_id)!.cle_original)
 				.map((x) => ({ plan_id: x.id, rush_id: x.rush_id, entree: x.entree, sortie: x.sortie, nom_fichier: parId.get(x.rush_id)!.nom_fichier, taille: parId.get(x.rush_id)!.taille }));
 			if (!segments.length) {
 				await maj(env, 'exports', id, { statut: 'attente', etape: 'file' });
@@ -570,7 +571,7 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 		);
 		const s = await secret();
 		const musiques = await tous<Record<string, unknown> & { cle: string }>(env, 'select * from musiques order by cree_le');
-		const images = await tous<{ id: string; nom: string }>(env, 'select id, nom from images order by cree_le');
+		const images = await tous<{ id: string; nom: string; type_mime: string | null }>(env, 'select id, nom, type_mime from images order by cree_le');
 		const courant = await un<LigneMontage>(env, 'select * from montages where projet_id = ? order by numero desc limit 1', projet.id);
 		const demande = parse<{ montage_id?: string | null }>(g.demande, {});
 		const vise = demande.montage_id ? await un<LigneMontage>(env, 'select * from montages where id = ?', demande.montage_id) : null;
@@ -706,9 +707,9 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 		if (!e) throw new ErreurHttp(404, 'Export introuvable.');
 		const montage = Montage.parse(JSON.parse(e.montage_json ?? '{}'));
 		const s = await secret();
-		const rushes = await tous<{ id: string; source: string; cle_travail: string | null; cle_proxy: string | null }>(
+		const rushes = await tous<{ id: string; source: string; cle_travail: string | null; cle_proxy: string | null; cle_original: string | null }>(
 			env,
-			'select id, source, cle_travail, cle_proxy from rushes where projet_id = ?',
+			'select id, source, cle_travail, cle_proxy, cle_original from rushes where projet_id = ?',
 			e.projet_id
 		);
 		const medias: Record<string, { url: string; decalage: number; type: 'segment' | 'rush' }> = {};
@@ -724,7 +725,7 @@ export async function routesTraitementPhase2(req: Request, env: Env, url: URL, c
 			if (segs.has(seg)) medias[plan.id] = { url: await lienSigne(s, seg, 6 * 3600, url.origin), decalage: -1, type: 'segment' };
 		}
 		for (const r of rushes) {
-			const cle = r.cle_travail ?? (r.source === 'local' ? null : r.cle_proxy);
+			const cle = r.source === 'local' ? r.cle_original : (r.cle_travail ?? r.cle_proxy);
 			if (cle) medias[r.id] = { url: await lienSigne(s, cle, 6 * 3600, url.origin), decalage: 0, type: 'rush' };
 		}
 		const ids = [...new Set(montage.musiques.map((x) => x.musique_id))];

@@ -102,3 +102,15 @@ describe('commande FFmpeg', () => {
 		expect(args.filter((a: string) => a === '-map').length).toBe(3);
 	});
 });
+
+describe('export rapide en pleine qualité', async () => {
+	const { argumentsPassage } = await import('../traitement/sonde.mjs');
+	it('garde seulement la partie utilisée, à la taille de l’export, couleurs HDR converties', () => {
+		const info = { largeur: 3840, hauteur: 2160, hdr: 'HLG', couleurs: { primaires: 'bt2020', transfert: 'arib-std-b67', matrice: 'bt2020nc', plage: 'tv' }, index_video: 0, index_audio: 1 };
+		const a = argumentsPassage(info, { source: 'o.mov', sortie: 'p.mp4', debut: 3, duree: 6, cote: 3840, fps: 30 });
+		expect(a.slice(a.indexOf('-ss'), a.indexOf('-ss') + 4)).toEqual(['-ss', '3', '-t', '6']);
+		expect(a.join(' ')).toMatch(/w=3840:h=2160.*tonemap/);
+		const b = argumentsPassage({ ...info, hdr: null }, { source: 'o.mov', sortie: 'p.mp4', debut: 0, duree: 5, cote: 1920, fps: 30 });
+		expect(b.join(' ')).toMatch(/scale=1920:1080/);
+	});
+});
