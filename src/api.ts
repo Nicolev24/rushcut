@@ -83,8 +83,19 @@ export async function appel<T>(chemin: string, options: RequestInit = {}): Promi
 	} catch {
 		throw new ErreurApi("Pas de connexion internet. Vérifie ton réseau puis réessaie.", 0);
 	}
-	const corps = await rep.json().catch(() => ({}));
-	if (!rep.ok) throw new ErreurApi(corps.erreur ?? 'Petit souci. Réessaie dans un instant.', rep.status);
+	const corps = await rep.json().catch(() => null);
+	if (!rep.ok) {
+		if (corps?.erreur) throw new ErreurApi(corps.erreur, rep.status);
+		// Réponse qui ne vient pas de l'app (souvent le pare-feu d'un réseau d'entreprise ou d'un wifi public).
+		const reseau = rep.status === 403 || rep.status === 407 || rep.status === 401 || rep.status === 451;
+		throw new ErreurApi(
+			reseau
+				? `Ce réseau bloque l’app (erreur ${rep.status}). Sur un réseau d’entreprise, le pare-feu filtre souvent ce genre de site : essaie en 4G ou sur ton wifi perso.`
+				: `Le serveur n’a pas répondu correctement (erreur ${rep.status}). Réessaie dans un instant.`,
+			rep.status
+		);
+	}
+	if (corps === null) throw new ErreurApi('Réponse illisible : ce réseau modifie peut-être les échanges avec l’app (pare-feu d’entreprise ?). Essaie en 4G ou sur ton wifi perso.', rep.status);
 	return corps as T;
 }
 
