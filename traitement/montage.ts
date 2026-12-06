@@ -24,7 +24,7 @@ const GEN = process.env.GENERATION_ID ?? '';
 if (!/^[a-z0-9]+$/.test(GEN)) throw new Error('generation_id invalide');
 verifierApi();
 const DOSSIER = process.env.DOSSIER_TRAVAIL ?? '/tmp/rushcut-montage';
-const VERSION_ANALYSE = 7; // 7 : voix humaine (Silero), bouche (MediaPipe), fiche de dérushage par Claude ; 2 : grosseur de plan et mouvement ; 3 : transcription refaite ; 4 : activité vocale ; 5 : images relues (Sonnet, mise en place) ; 6 : activité vocale mieux réglée
+const VERSION_ANALYSE = 8; // 8 : observation dense, plan par plan (images rapprochées conscientes des scènes)
 
 interface RushServeur {
 	id: string;
