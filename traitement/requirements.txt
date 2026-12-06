@@ -1,2 +1,2 @@
 faster-whisper==1.2.1
-mediapipe==0.10.14
+mediapipe==0.10.18
