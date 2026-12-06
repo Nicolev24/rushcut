@@ -79,7 +79,7 @@ export async function choisirPrises(
 			if (s?.video) {
 				const v = join(dossier, `${nom}.mp4`);
 				await telecharger(s.video, v);
-				image = await bandeFilm(v, dossier, nom, r.duree, mots, s.portrait);
+				image = await bandeFilm(v, dossier, nom, r.duree, mots, s.portrait, a?.plans ?? []);
 				await rm(v, { force: true });
 			} else if (s?.planche) {
 				image = join(dossier, `${nom}.jpg`);

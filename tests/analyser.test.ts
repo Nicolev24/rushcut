@@ -21,10 +21,18 @@ describe('lecture des sorties FFmpeg', () => {
 		expect(m[1].nettete).toBe(0);
 		expect(m[1].luminosite).toBeLessThan(0.1);
 	});
-	it('images clés : au plus 36, dans la vidéo', () => {
-		expect(instantsCles(10)).toEqual([1, 3.5, 6, 8.5]);
-		const l = instantsCles(3600);
-		expect(l.length).toBeLessThanOrEqual(36);
+	it("images clés : denses, dans l'ordre, conscientes des plans", () => {
+		// Dense : une vidéo de 10 s donne plusieurs images (≈ 1 / 1,2 s), toutes dans la durée.
+		const dix = instantsCles(10);
+		expect(dix.length).toBeGreaterThanOrEqual(7);
+		expect(Math.max(...dix)).toBeLessThan(10);
+		expect([...dix].sort((a, b) => a - b)).toEqual(dix); // dans l'ordre
+		// Conscient des plans : une coupe à 5 s → au moins une image avant et une après.
+		const avecPlan = instantsCles(10, [5]);
+		expect(avecPlan.some((t) => t < 5)).toBe(true);
+		expect(avecPlan.some((t) => t > 5)).toBe(true);
+		const l = instantsCles(3600, [], 60);
+		expect(l.length).toBeLessThanOrEqual(60);
 		expect(Math.max(...l)).toBeLessThan(3600);
 	});
 });

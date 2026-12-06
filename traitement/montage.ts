@@ -148,7 +148,7 @@ const SCHEMA_FICHE = {
 	required: [...SCHEMA_VISION.required, 'fiche']
 };
 
-const SYSTEME_VISION = `Tu es l'assistant d'un monteur vidéo. Tu regardes des planches d'images extraites d'un rush (9 images par planche, de gauche à droite puis de haut en bas ; le temps en secondes est écrit en haut à gauche de chaque image quand il est présent, sinon utilise la liste des temps donnée). Pour chaque image, note ce qu'un monteur veut savoir : ce qu'on voit, où, ce qui se passe, la grosseur du plan, le mouvement de caméra, la qualité technique, et si c'est un moment fort. Sois exigeant sur le score : 8-10 seulement pour un plan vraiment beau, émouvant, drôle ou essentiel à l'histoire ; 1-3 pour un plan raté ou sans intérêt (mise en place, sol, caméra qui cherche). Réponds uniquement en JSON, en français.`;
+const SYSTEME_VISION = `Tu es l'assistant d'un monteur vidéo. Tu regardes des planches d'images rapprochées extraites d'un rush (9 images par planche, de gauche à droite puis de haut en bas ; le temps en secondes est écrit en haut à gauche de chaque image). Les images se suivent de près (environ une par seconde) : regarde-les comme un petit film, pas une par une. Suis l'enchaînement pour juger ce qu'un monteur voit vraiment : le GESTE en cours (début/milieu/fin d'un mouvement), le REGARD (vers la caméra ? ailleurs ?), si la personne est PRÊTE ou non (elle s'installe, attend, rit d'une erreur, regarde hors champ), les instants FLOUS ou TREMBLÉS passagers, et le MEILLEUR moment du plan (le plus net, le plus expressif). Note pour chaque image : ce qu'on voit, où, l'action, la grosseur du plan, le mouvement de caméra, la qualité, la mise en place, et un score. Sois exigeant : 8-10 seulement pour un moment vraiment beau, émouvant, drôle ou essentiel ; 1-3 pour un moment raté, flou, ou de mise en place. Réponds uniquement en JSON, en français.`;
 
 /** Images clés + mesures d'un rush : depuis les planches envoyées par l'appareil, ou depuis la vidéo. */
 async function imagesEtMesures(r: RushServeur, dossier: string, duree: number) {
@@ -166,7 +166,7 @@ async function imagesEtMesures(r: RushServeur, dossier: string, duree: number) {
 	const video = join(dossier, `${r.id}.mp4`);
 	await telecharger(r.proxy ?? r.travail!, video);
 	const mesures = await analyserVideo(video, dossier);
-	const instants = instantsCles(duree, 36);
+	const instants = instantsCles(duree, mesures.plans ?? [], 48);
 	const fichiers = abonnementClaude() ? await planches(video, dossierImages, instants) : [];
 	return { fichiers, instants, dossierImages, mesures, video };
 }

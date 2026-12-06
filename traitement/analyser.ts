@@ -73,13 +73,34 @@ export function lireMesures(texte: string): Mesure[] {
 
 const moyenne = (l: number[]) => Math.round((l.reduce((a, b) => a + b, 0) / Math.max(1, l.length)) * 1000) / 1000;
 
-/** Instants des images clés envoyées à Claude (au plus `max`, une toutes les 2,5 s minimum). */
-export function instantsCles(duree: number, max = 36): number[] {
+/**
+ * Instants des images montrées à Claude pour qu'il « regarde » le rush comme un monteur.
+ * Échantillonnage DENSE et conscient des plans : on couvre chaque plan (entre deux changements
+ * de scène) avec plusieurs images — une juste après la coupe, puis régulièrement — pour voir les
+ * gestes, les regards, les moments ratés ou pas prêts, et la qualité. Une image toutes ~1,2 s,
+ * jusqu'à `max`, en gardant toujours un point par plan même sur une vidéo longue.
+ */
+export function instantsCles(duree: number, plans: number[] = [], max = 60, pasVise = 1.2): number[] {
 	if (duree <= 0) return [];
-	const pas = Math.max(2.5, duree / max);
+	// Bornes des plans : début, chaque changement de scène net, fin.
+	const coupes = [0, ...plans.filter((t) => t > 0.3 && t < duree - 0.2).sort((a, b) => a - b), duree];
 	const out: number[] = [];
-	for (let t = Math.min(1, duree / 2); t < duree - 0.2 && out.length < max; t += pas) out.push(Math.round(t * 10) / 10);
-	return out.length ? out : [Math.round((duree / 2) * 10) / 10];
+	for (let i = 0; i < coupes.length - 1; i++) {
+		const [d, f] = [coupes[i], coupes[i + 1]];
+		const longueur = f - d;
+		if (longueur < 0.25) continue;
+		// Au moins une image par plan (un peu après la coupe), puis une tous les ~pasVise secondes.
+		const n = Math.max(1, Math.round(longueur / pasVise));
+		for (let k = 0; k < n; k++) {
+			const t = d + longueur * ((k + 0.5) / n);
+			out.push(Math.round(Math.min(duree - 0.1, Math.max(0.05, t)) * 10) / 10);
+		}
+	}
+	const uniques = [...new Set(out)].sort((a, b) => a - b);
+	// Trop d'images (vidéo longue) : on garde `max` instants répartis régulièrement.
+	if (uniques.length <= max) return uniques.length ? uniques : [Math.round((duree / 2) * 10) / 10];
+	const pas = uniques.length / max;
+	return Array.from({ length: max }, (_, i) => uniques[Math.floor(i * pas)]);
 }
 
 export async function analyserVideo(chemin: string, dossier: string): Promise<{ plans: number[]; silences: [number, number][]; mesures: Mesure[] }> {
@@ -130,16 +151,16 @@ export async function planches(chemin: string, dossier: string, instants: number
 }
 
 /**
- * « Bande-film » d'un rush pour Claude : une image par seconde environ (16 au plus), avec le temps
- * en haut et, en bas, les mots prononcés à cet instant (comme un film sous-titré). Claude voit ainsi
- * ce qui se passe ET ce qui est dit au même moment.
+ * « Bande-film » d'un rush pour Claude : des images rapprochées (jusqu'à 24), conscientes des plans,
+ * avec le temps en haut et, en bas, les mots prononcés à cet instant (comme un film sous-titré).
+ * Claude voit ainsi finement ce qui se passe ET ce qui est dit au même moment.
  */
-export async function bandeFilm(video: string, dossier: string, nom: string, duree: number, mots: { debut: number; fin: number; texte: string }[], portrait = false): Promise<string | null> {
+export async function bandeFilm(video: string, dossier: string, nom: string, duree: number, mots: { debut: number; fin: number; texte: string }[], portrait = false, plans: number[] = []): Promise<string | null> {
 	const [L, H] = portrait ? [270, 480] : [480, 270];
 	const col = portrait ? 8 : 4;
 	await mkdir(dossier, { recursive: true });
-	const n = Math.max(4, Math.min(16, Math.round(duree)));
-	const instants = Array.from({ length: n }, (_, i) => Math.min(duree - 0.1, 0.15 + ((duree - 0.3) * i) / Math.max(1, n - 1)));
+	// Dense et conscient des plans (≈ 1 image / 1,1 s), 24 au plus pour une bande-film lisible.
+	const instants = instantsCles(duree, plans, 24, 1.1);
 	const police = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
 	const images: string[] = [];
 	for (const [i, t] of instants.entries()) {
