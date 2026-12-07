@@ -100,6 +100,11 @@
   le son (voix + musique qui baisse sous la parole + voix off), puis fabrique un MP4 (H.264/AAC).
 - Sur Chrome / Edge récents : on choisit où enregistrer et le fichier s'écrit au fur et à mesure sur le
   disque (bien pour les gros vlogs d'1 h). Sinon (Safari / iPad), le fichier se télécharge à la fin.
+- **Un seul clic « Exporter », sans re-choisir les vidéos** : le dossier choisi à l'import (ordinateur,
+  Chrome/Edge) est retenu (`src/local/poignees.ts`, IndexedDB) ; à l'ouverture d'un montage l'app y
+  retrouve les vidéos d'origine toute seule, et au clic « Exporter » elle demande au plus une fois
+  « Autoriser » le dossier. Si le dossier n'est pas joignable (iPad, dossier déplacé), on retombe sur
+  le choix manuel — rien ne casse.
 - Méthode 2 « maligne » : les passages **sans aucun habillage** sont recopiés tels quels (image d'origine,
   qualité intacte) au lieu d'être refabriqués image par image — `src/montage/planExport.ts` (part recopiée
   affichée pendant la préparation). Le son est toujours remixé à part.

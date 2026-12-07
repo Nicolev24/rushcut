@@ -6,6 +6,7 @@ import { modifier, nid, selectionner, useEditeur } from '../../editeur/etat';
 import { garderEcranAllume } from '../../ecran';
 import { duree as fDuree, dateHeure, taille } from '../../format';
 import { originaux } from '../../local/file';
+import { retrouverOriginaux } from '../../local/poignees';
 import { associer, type SegmentDemande } from '../../local/segments';
 import { abonnerPleineQualite, envoyerPleineQualite, etatsPleineQualite, pleineQualiteFaite } from '../../local/pleineQualite';
 import { exporterLocal, navigateurGereExport } from '../../local/exportLocal';
@@ -224,6 +225,13 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 	useEffect(() => {
 		void charger();
 	}, [projetId]);
+	// Dès l'ouverture, on retrouve en silence les vidéos d'origine dans le dossier retenu (sans
+	// demander « Autoriser » : on attend un clic pour ça). Si ça marche, plus aucun re-choix à l'export.
+	useEffect(() => {
+		const liste = [...new Set([...montage.clips, ...montage.superpositions].map((c) => c.rush_id))].map((id) => rushes[id]).filter(Boolean) as Rush[];
+		if (liste.some((r) => r.source === 'local' && !originaux.has(r.id))) void retrouverOriginaux(projetId, liste, false).catch(() => 0);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [projetId]);
 	const enCours = exports.some((e) => e.statut === 'attente' || e.statut === 'rendu');
 	useEffect(() => {
 		if (!enCours) return;
@@ -333,9 +341,14 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 	// --- Export LOCAL (sur l'ordinateur, dans le navigateur) : rapide, rien n'est envoyé dans le cloud.
 	async function exporterSurPC(): Promise<boolean> {
 		const utilises = [...new Set([...montage.clips, ...montage.superpositions].map((c) => c.rush_id))];
-		const manquent = utilises
-			.map((id) => rushes[id])
-			.filter((r) => r && r.source === 'local' && !originaux.has(r.id))
+		const rushUtiles = utilises.map((id) => rushes[id]).filter(Boolean) as Rush[];
+		// On retrouve d'abord les vidéos toutes seules dans le dossier retenu à l'import (le clic
+		// « Exporter » autorise la demande « Autoriser » du navigateur au besoin). Plus de re-choix.
+		if (rushUtiles.some((r) => r.source === 'local' && !originaux.has(r.id))) {
+			await retrouverOriginaux(projetId, rushUtiles, true).catch(() => 0);
+		}
+		const manquent = rushUtiles
+			.filter((r) => r.source === 'local' && !originaux.has(r.id))
 			.map((r) => ({ rush_id: r.id, nom_fichier: r.nom_fichier, taille: r.taille }));
 		if (manquent.length) {
 			setManqueLocal(manquent);

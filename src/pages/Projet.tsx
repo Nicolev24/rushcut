@@ -18,6 +18,7 @@ import {
 	retirerPreparation,
 	type Preparation
 } from '../local/file';
+import { retenirDossier } from '../local/poignees';
 import { aller } from '../navigation';
 
 export default function PageProjet({ id }: { id: string }) {
@@ -83,6 +84,8 @@ export default function PageProjet({ id }: { id: string }) {
 	async function ouvrirDossier() {
 		try {
 			const racine = await (window as unknown as { showDirectoryPicker: (o?: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'read' });
+			// On retient ce dossier : à l'export, l'app relira les vidéos toute seule (plus de re-choix).
+			void retenirDossier(id, racine);
 			const trouves: File[] = [];
 			const parcourir = async (d: FileSystemDirectoryHandle, profondeur: number) => {
 				for await (const h of (d as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
