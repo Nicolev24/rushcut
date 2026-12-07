@@ -105,9 +105,11 @@
   retrouve les vidéos d'origine toute seule, et au clic « Exporter » elle demande au plus une fois
   « Autoriser » le dossier. Si le dossier n'est pas joignable (iPad, dossier déplacé), on retombe sur
   le choix manuel — rien ne casse.
-- Méthode 2 « maligne » : les passages **sans aucun habillage** sont recopiés tels quels (image d'origine,
-  qualité intacte) au lieu d'être refabriqués image par image — `src/montage/planExport.ts` (part recopiée
-  affichée pendant la préparation). Le son est toujours remixé à part.
+- Méthode 2 « maligne » : les passages **sans aucun habillage** reprennent l'image d'origine (sans la
+  recalculer avec les textes/logos) — `src/montage/planExport.ts` (part recopiée affichée pendant la
+  préparation). Ils sont tout de même ré-encodés comme le reste ; le son est toujours remixé à part.
+  La **vraie recopie sans ré-encodage** (encore plus rapide, sans aucune perte) est prévue mais demande
+  d'abord d'être validée sur de vraies vidéos iPhone HDR/HEVC et GoPro — voir « À faire ».
 - Le rendu sur GitHub (cloud) reste disponible en secours : si le navigateur ne sait pas fabriquer la vidéo
   (vieux Safari), le bouton bascule tout seul sur « Exporter en MP4 » (cloud).
 - **Vidéos HDR (iPhone 4K HDR, HLG ou PQ)** : dessiner du HDR sur un canvas ordinaire délave/brûle les
@@ -136,6 +138,15 @@
   pire, c'est comme avant.
 - Vérifié bout-en-bout dans un vrai navigateur (chemin worker + OPFS ET chemin de secours) : MP4 lisible
   (H.264 + son), bonne durée.
+
+## À faire
+- **Vraie recopie des passages non modifiés, sans ré-encodage** (export encore plus rapide et sans aucune
+  perte sur les bouts de vidéo où tu n'as rien ajouté). C'est délicat : il faut découper exactement sur les
+  « images-clés » de la vidéo et garder le même réglage de codec entre les bouts recopiés et les bouts
+  refabriqués, sinon l'image et le son peuvent se décaler ou le fichier devient illisible sur certains
+  lecteurs. À ne brancher **qu'après l'avoir testé sur tes vraies vidéos** (iPhone 4K HDR/HEVC, GoPro) pour
+  être sûr qu'il n'y a aucun bug. En attendant, l'export refabrique tout en haute qualité (45 Mbit/s en 4K),
+  et l'export en arrière-plan fait qu'un long vlog n'immobilise plus l'app.
 
 ## Limites connues (choix du 0 €)
 - En envoi complet (secours), l'original est remplacé par une version 1080p après conversion.
