@@ -66,8 +66,14 @@ Sur ordinateur (Chrome, Edge), « Ouvrir la carte SD / un dossier » lit tout le
   (`src/montage/auto.ts`) : phrases entières sans « euh », passages flous écartés, accroche, chronologie,
   musique choisie dans la bibliothèque, coupes calées sur le rythme, baisse de la musique pendant la parole.
 - **Chat et traduction** : même workflow, types `chat` et `traduction` (abonnement Claude nécessaire).
-- **Export** (`traitement/exporter.ts`, workflow `export.yml`) : l'appareil relit les originaux et envoie
-  seulement les passages utilisés (`src/local/segments.ts`), puis rendu Remotion sur GitHub et téléchargement.
+- **Export sur l'ordinateur** (`src/local/exportLocal.ts`, `src/local/audioMix.ts`, `src/montage/renduCanvas.ts`,
+  `src/montage/planExport.ts`) : la vidéo finale est fabriquée **dans le navigateur** (WebCodecs + mediabunny),
+  sans cloud ; les passages sans habillage sont recopiés tels quels (méthode 2). Enregistrement direct sur le
+  disque si le navigateur le permet (Chrome/Edge), sinon téléchargement (Safari/iPad). Vérif :
+  `node outils/banc-essai/export-e2e.cjs`.
+- **Export (secours cloud)** (`traitement/exporter.ts`, workflow `export.yml`) : si le navigateur ne sait pas
+  fabriquer la vidéo, l'appareil relit les originaux et envoie seulement les passages utilisés
+  (`src/local/segments.ts`), puis rendu Remotion sur GitHub et téléchargement.
 - **Éditeur** (`src/pages/Montage.tsx`, `src/composants/montage/`, état dans `src/editeur/etat.ts`) : aperçu,
   timeline tactile, outils (montage, audio, texte, sous-titres, effets, filtres, transitions, format, traduire,
   IA, exporter, versions), annuler/rétablir, sauvegarde automatique.

@@ -8,6 +8,7 @@ import { duree as fDuree, dateHeure, taille } from '../../format';
 import { originaux } from '../../local/file';
 import { associer, type SegmentDemande } from '../../local/segments';
 import { abonnerPleineQualite, envoyerPleineQualite, etatsPleineQualite, pleineQualiteFaite } from '../../local/pleineQualite';
+import { exporterLocal, navigateurGereExport } from '../../local/exportLocal';
 import type { Montage } from '../../montage/schema';
 import { versSrt } from '../../montage/srt';
 import { LANGUES } from './FormulaireBrief';
@@ -189,7 +190,7 @@ interface ExportInfo {
 	cree_le: string;
 }
 
-export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, onRetirerRushes }: { projetId: string; montageId: string; montage: Montage; rushes: Record<string, Rush>; onSauver: () => Promise<void>; onRetirerRushes: () => void }) {
+export function PanneauExport({ projetId, montageId, montage, rushes, audios, onSauver, onRetirerRushes }: { projetId: string; montageId: string; montage: Montage; rushes: Record<string, Rush>; audios: Record<string, string>; onSauver: () => Promise<void>; onRetirerRushes: () => void }) {
 	const [qualite, setQualite] = useState<'720p' | '1080p' | '4k'>('4k');
 	const envois = useSyncExternalStore(abonnerPleineQualite, etatsPleineQualite);
 	const utilisesIds = [...new Set([...montage.clips, ...montage.superpositions].map((c) => c.rush_id))];
@@ -205,6 +206,10 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 	const [progres, setProgres] = useState(0);
 	const [erreur, setErreur] = useState<string | null>(null);
 	const [manquants, setManquants] = useState<{ besoins: SegmentDemande[]; exportId: string } | null>(null);
+	const [local] = useState(() => navigateurGereExport());
+	const [finiLocal, setFiniLocal] = useState<string | null>(null);
+	const choixLocal = useRef<HTMLInputElement>(null);
+	const [manqueLocal, setManqueLocal] = useState<{ rush_id: string; nom_fichier: string; taille: number }[] | null>(null);
 	const choix = useRef<HTMLInputElement>(null);
 	const langues = Object.keys(montage.sous_titres.pistes);
 	const avecLocales = montage.clips.some((c) => rushes[c.rush_id]?.source === 'local');
@@ -325,6 +330,95 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 		}
 	}
 
+	// --- Export LOCAL (sur l'ordinateur, dans le navigateur) : rapide, rien n'est envoyé dans le cloud.
+	async function exporterSurPC(): Promise<boolean> {
+		const utilises = [...new Set([...montage.clips, ...montage.superpositions].map((c) => c.rush_id))];
+		const manquent = utilises
+			.map((id) => rushes[id])
+			.filter((r) => r && r.source === 'local' && !originaux.has(r.id))
+			.map((r) => ({ rush_id: r.id, nom_fichier: r.nom_fichier, taille: r.taille }));
+		if (manquent.length) {
+			setManqueLocal(manquent);
+			return true; // on attend que Nicolas choisisse les vidéos d'origine
+		}
+		setErreur(null);
+		setFiniLocal(null);
+		if (langue !== montage.sous_titres.langue) modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, langue } }));
+		setEtape('Préparation de l’export');
+		await onSauver();
+		const acces = {
+			fichierRush: (id: string) => originaux.get(id) ?? null,
+			urlAudio: (id: string) => audios[id] ?? null,
+			urlImage: (id: string) => audios[id] ?? null
+		};
+		const nomFichier = `${(montage.titre || 'montage').replace(/[^\p{L}0-9 _-]/gu, '').trim() || 'montage'}.mp4`;
+		// Écriture directe sur le disque quand le navigateur le permet (gros vlogs), sinon téléchargement.
+		let writable: WritableStream | undefined;
+		let handle: { createWritable: () => Promise<WritableStream> } | null = null;
+		const saveApi = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<{ createWritable: () => Promise<WritableStream> }> }).showSaveFilePicker;
+		if (saveApi) {
+			try {
+				handle = await saveApi({ suggestedName: nomFichier, types: [{ description: 'Vidéo MP4', accept: { 'video/mp4': ['.mp4'] } }] });
+				writable = await handle!.createWritable();
+			} catch (e) {
+				if ((e as Error).name === 'AbortError') {
+					setEtape(null);
+					return true;
+				}
+			}
+		}
+		const blob = await exporterLocal(montage, acces, { qualite, fps: Number(fps), writable, onProgress: (p, et) => { setProgres(p); setEtape(et === 'fini' ? 'Finalisation' : `Fabrication de la vidéo (${Math.round(p * 100)} %)`); } });
+		if (writable) {
+			setFiniLocal('Vidéo enregistrée sur ton ordinateur. ✓');
+		} else if (blob) {
+			const a = document.createElement('a');
+			a.href = URL.createObjectURL(blob);
+			a.download = nomFichier;
+			a.click();
+			setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+			setFiniLocal('Vidéo téléchargée. ✓');
+		}
+		setEtape(null);
+		setProgres(0);
+		return true;
+	}
+
+	async function fichiersLocalChoisis(liste: FileList | null) {
+		if (!liste || !manqueLocal) return;
+		const trouves = associer(Array.from(liste), manqueLocal);
+		for (const [id, f] of Object.entries(trouves)) originaux.set(id, f);
+		const encore = manqueLocal.filter((s) => !originaux.has(s.rush_id));
+		if (encore.length) {
+			setErreur(`Il manque encore : ${[...new Set(encore.map((s) => s.nom_fichier))].join(', ')}`);
+			return;
+		}
+		setManqueLocal(null);
+		try {
+			await exporterSurPC();
+		} catch (e) {
+			setEtape(null);
+			setErreur(messageExport(e));
+		}
+	}
+
+	function messageExport(e: unknown): string {
+		const msg = e instanceof Error ? e.message : '';
+		return msg && msg.length < 140 ? msg : 'L’export a échoué. Réessaie.';
+	}
+
+	/** Bouton principal : on fabrique sur l'ordinateur si possible, sinon (ou en cas d'échec) via le cloud. */
+	async function exporterMaintenant() {
+		if (local) {
+			try {
+				await exporterSurPC();
+				return;
+			} catch (e) {
+				setErreur(`${messageExport(e)} On réessaie via le cloud…`);
+			}
+		}
+		await exporter();
+	}
+
 	const telechargerSrt = () => {
 		const lignes = montage.sous_titres.pistes[langue] ?? [];
 		const a = document.createElement('a');
@@ -382,7 +476,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 					Télécharger les sous-titres (.srt)
 				</button>
 			)}
-			{avecLocales && (
+			{!local && avecLocales && (
 				<div className="rounded-2xl bg-surface-2 p-3 text-sm">
 					<p className="font-semibold">
 						Vidéos en pleine qualité : {prets}/{locaux.length} prête{prets > 1 ? 's' : ''} {prets === locaux.length ? '✓' : ''}
@@ -401,7 +495,21 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 					)}
 				</div>
 			)}
-			{manquants ? (
+			{manqueLocal ? (
+				<div className="space-y-2 rounded-2xl bg-alerte/10 p-4">
+					<p className="font-semibold">Choisis tes vidéos d’origine (pour la pleine qualité) :</p>
+					<ul className="list-inside list-disc text-sm">
+						{[...new Set(manqueLocal.map((m) => m.nom_fichier))].map((n) => (
+							<li key={n}>{n}</li>
+						))}
+					</ul>
+					<p className="text-sm text-doux">Elles restent sur ton ordinateur, rien n’est envoyé. Tu peux toutes les sélectionner d’un coup.</p>
+					<input ref={choixLocal} type="file" accept="video/*,.mov,.mp4,.m4v" multiple className="hidden" onChange={(e) => void fichiersLocalChoisis(e.target.files)} />
+					<button className="bouton-principal w-full" onClick={() => choixLocal.current?.click()}>
+						Choisir les vidéos
+					</button>
+				</div>
+			) : manquants ? (
 				<div className="space-y-2 rounded-2xl bg-alerte/10 p-4">
 					<p className="font-semibold">Choisis à nouveau ces vidéos d’origine :</p>
 					<ul className="list-inside list-disc text-sm">
@@ -416,10 +524,14 @@ export function PanneauExport({ projetId, montageId, montage, rushes, onSauver, 
 					</button>
 				</div>
 			) : (
-				<button className="bouton-principal w-full" disabled={Boolean(etape) || enCours} onClick={() => void exporter()}>
-					{etape ? 'Export en préparation…' : enCours ? 'Rendu en cours…' : 'Exporter en MP4'}
-				</button>
+				<>
+					<button className="bouton-principal w-full" disabled={Boolean(etape) || enCours} onClick={() => void exporterMaintenant()}>
+						{etape ? 'Export en cours…' : enCours ? 'Rendu en cours…' : local ? 'Exporter la vidéo (sur cet ordinateur)' : 'Exporter en MP4'}
+					</button>
+					{local && !etape && <p className="mt-1 text-center text-xs text-doux">Fabriqué sur ton ordinateur, sans envoi : rapide. Choisis où enregistrer le fichier.</p>}
+				</>
 			)}
+			{finiLocal && <p className="rounded-xl bg-accent/10 p-3 text-sm font-semibold">{finiLocal}</p>}
 			{etape && (
 				<div className="space-y-1">
 					<p className="text-sm">{etape}…</p>

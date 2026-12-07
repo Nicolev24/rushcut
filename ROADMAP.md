@@ -93,6 +93,22 @@
 - Règles de montage (skill `regles-montage`) appliquées : mise en avant floutée au lieu d'incrustations sur le visage,
   logos dans le coin opposé au visage, titre hors du visage, musique ≈ -20 dB sous la voix, volume final -14 LUFS.
 
+## Export sur l'ordinateur, sans cloud (méthode 2, 7 décembre 2026)
+- L'export se fabrique **directement dans le navigateur de Nicolas** : plus d'attente d'envoi ni de rendu
+  sur GitHub. Bouton « Exporter la vidéo (sur cet ordinateur) ». On choisit les vidéos d'origine (elles
+  restent sur le PC, rien n'est envoyé), l'app assemble l'image (plans, habillage, textes, sous-titres) et
+  le son (voix + musique qui baisse sous la parole + voix off), puis fabrique un MP4 (H.264/AAC).
+- Sur Chrome / Edge récents : on choisit où enregistrer et le fichier s'écrit au fur et à mesure sur le
+  disque (bien pour les gros vlogs d'1 h). Sinon (Safari / iPad), le fichier se télécharge à la fin.
+- Méthode 2 « maligne » : les passages **sans aucun habillage** sont recopiés tels quels (image d'origine,
+  qualité intacte) au lieu d'être refabriqués image par image — `src/montage/planExport.ts` (part recopiée
+  affichée pendant la préparation). Le son est toujours remixé à part.
+- Le rendu sur GitHub (cloud) reste disponible en secours : si le navigateur ne sait pas fabriquer la vidéo
+  (vieux Safari), le bouton bascule tout seul sur « Exporter en MP4 » (cloud).
+- Code : `src/local/exportLocal.ts` (moteur), `src/local/audioMix.ts` (son), `src/montage/renduCanvas.ts`
+  (dessin d'une image), `src/montage/planExport.ts` (copie/refabrication). Vérif bout-en-bout :
+  `node outils/banc-essai/export-e2e.cjs` (fabrique un vrai MP4 dans un navigateur, fixtures ffmpeg).
+
 ## Limites connues (choix du 0 €)
 - En envoi complet (secours), l'original est remplacé par une version 1080p après conversion.
 - Rendu de l'export sur GitHub : environ 1 à 2 fois la durée de la vidéo en 1080p, nettement plus en 4K.

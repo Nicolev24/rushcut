@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { courbeGainMusique } from '../src/local/audioMix';
 
-const m = { debut: 0, duree: 10, volume: 0.6, fondu_entree: 1, fondu_sortie: 2, ducking: true, niveau_ducking: 0.2 };
+const m = { id: 'm1', musique_id: 'mu', debut: 0, entree: 0, duree: 10, volume: 0.6, fondu_entree: 1, fondu_sortie: 2, ducking: true, niveau_ducking: 0.2 };
 
 describe('son de l’export : courbe de la musique', () => {
 	it('monte en fondu au début, baisse pendant la parole, redescend à la fin', () => {

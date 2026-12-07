@@ -4,6 +4,7 @@
 // quand le navigateur le permet (gros vlogs), sinon en mémoire.
 import { AudioBufferSource, BlobSource, BufferTarget, CanvasSink, CanvasSource, Input, Mp4OutputFormat, Output, StreamTarget, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, canEncodeVideo } from 'mediabunny';
 import { dureeMontage, placer, tempsSource } from '../montage/plan';
+import { planExport, partCopiee, type SegmentExport } from '../montage/planExport';
 import { dimensions, type Qualite } from '../montage/rendu/dimensions';
 import { dessinerImage, type Image2D } from '../montage/renduCanvas';
 import { construireSon } from './audioMix';
@@ -50,6 +51,14 @@ export async function exporterLocal(montage: Montage, acces: AccesFichiers, o: O
 	);
 	const totalImages = Math.max(1, Math.round(finSec * fps));
     const progres = (p: number, e: string) => o.onProgress?.(Math.max(0, Math.min(1, p)), e);
+
+	// Méthode 2 : on repère les segments « copie » (un plan brut, rien par-dessus). Pour ces images on
+	// recopie directement l'image d'origine sans repasser par tout le pipeline d'habillage (plus rapide,
+	// qualité intacte). Le résultat reste identique à l'image que dessinerImage aurait produite.
+	const segments = planExport(montage);
+	const partCopie = partCopiee(segments);
+	const segmentEn = (t: number): SegmentExport | null => segments.find((s) => t >= s.debut - 1e-6 && t < s.fin - 1e-6) ?? null;
+	progres(0.01, `préparation (${Math.round(partCopie * 100)} % des images recopiées tel quel)`);
 
 	// --- Entrées vidéo (un Input + un CanvasSink par rush/superposition/image-vidéo utilisés)
 	const places = placer(montage.clips);
@@ -158,13 +167,21 @@ export async function exporterLocal(montage: Montage, acces: AccesFichiers, o: O
 			const wc = await sink.getCanvas(Math.max(0, t - im.debut)).catch(() => null);
 			if (wc) frameVideoImg.set(id, (wc as { canvas: Image2D }).canvas ?? (wc as unknown as Image2D));
 		}
-		dessinerImage(ctx as unknown as CanvasRenderingContext2D, montage, t, {
-			width: W,
-			height: H,
-			frame: (rushId) => frames.get(rushId) ?? null,
-			bitmap: (id) => frameVideoImg.get(id) ?? bitmaps.get(id) ?? null,
-			police: (n) => n
-		});
+		const seg = segmentEn(t);
+		const imgCopie = seg && seg.type === 'copie' ? frames.get(seg.rush_id) : null;
+		if (imgCopie) {
+			// Segment « copie » : l'image d'origine remplit le cadre, sans habillage.
+			ctx.clearRect(0, 0, W, H);
+			ctx.drawImage(imgCopie as CanvasImageSource, 0, 0, W, H);
+		} else {
+			dessinerImage(ctx as unknown as CanvasRenderingContext2D, montage, t, {
+				width: W,
+				height: H,
+				frame: (rushId) => frames.get(rushId) ?? null,
+				bitmap: (id) => frameVideoImg.get(id) ?? bitmaps.get(id) ?? null,
+				police: (n) => n
+			});
+		}
 		await sourceVideo.add(t, pas);
 		if (i % 10 === 0) progres(0.05 + (i / totalImages) * 0.9, 'fabrication de la vidéo');
 	}

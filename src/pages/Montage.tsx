@@ -399,7 +399,7 @@ export default function PageMontage({ id }: { id: string }) {
 					onEnvoyer={(texte) => void lancer({ type: 'chat', demande: texte })}
 				/>
 			)}
-			{panneau === 'exporter' && montageId && <PanneauExport projetId={id} montageId={montageId} montage={montage} rushes={parId} onSauver={sauvegarderMaintenant} onRetirerRushes={() => void retirerRushes()} />}
+			{panneau === 'exporter' && montageId && <PanneauExport projetId={id} montageId={montageId} montage={montage} rushes={parId} audios={audios} onSauver={sauvegarderMaintenant} onRetirerRushes={() => void retirerRushes()} />}
 			{panneau === 'plus' && (
 				<PanneauVersions
 					versions={donnees.versions}
