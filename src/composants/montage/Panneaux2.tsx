@@ -9,7 +9,7 @@ import { originaux } from '../../local/file';
 import { retrouverOriginaux } from '../../local/poignees';
 import { associer, type SegmentDemande } from '../../local/segments';
 import { abonnerPleineQualite, envoyerPleineQualite, etatsPleineQualite, pleineQualiteFaite } from '../../local/pleineQualite';
-import { exporterLocal, navigateurGereExport } from '../../local/exportLocal';
+import { exporterLocal, navigateurGereExport, utiliseHDR } from '../../local/exportLocal';
 import type { Montage } from '../../montage/schema';
 import { versSrt } from '../../montage/srt';
 import { LANGUES } from './FormulaireBrief';
@@ -364,6 +364,14 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 			urlAudio: (id: string) => audios[id] ?? null,
 			urlImage: (id: string) => audios[id] ?? null
 		};
+		// Vidéo HDR (iPhone 4K HDR) : l'export local délaverait/brûlerait les couleurs → on passe par le
+		// serveur, qui convertit proprement le HDR en SDR. On prévient, puis le bouton enchaîne sur le cloud.
+		const idsLocaux = rushUtiles.filter((r) => r.source === 'local').map((r) => r.id);
+		if (await utiliseHDR(acces, idsLocaux).catch(() => false)) {
+			setEtape(null);
+			setFiniLocal('Vidéo HDR : je l’exporte via le serveur pour garder les bonnes couleurs (un peu plus long).');
+			return false; // false = à faire via le cloud
+		}
 		const nomFichier = `${(montage.titre || 'montage').replace(/[^\p{L}0-9 _-]/gu, '').trim() || 'montage'}.mp4`;
 		// Écriture directe sur le disque quand le navigateur le permet (gros vlogs), sinon téléchargement.
 		let writable: WritableStream | undefined;
@@ -407,7 +415,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		}
 		setManqueLocal(null);
 		try {
-			await exporterSurPC();
+			if (!(await exporterSurPC())) await exporter(); // false = HDR → cloud
 		} catch (e) {
 			setEtape(null);
 			setErreur(messageExport(e));
@@ -423,8 +431,8 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 	async function exporterMaintenant() {
 		if (local) {
 			try {
-				await exporterSurPC();
-				return;
+				if (await exporterSurPC()) return; // true = fait sur l'ordinateur (ou attente des vidéos)
+				// false = vidéo HDR : on enchaîne sur le cloud (couleurs correctes)
 			} catch (e) {
 				setErreur(`${messageExport(e)} On réessaie via le cloud…`);
 			}

@@ -38,6 +38,28 @@ async function ouvrirVideo(blob: File | Blob): Promise<Input> {
 	return new Input({ source: new BlobSource(blob), formats: (await import('mediabunny')).ALL_FORMATS });
 }
 
+/**
+ * Est-ce qu'au moins un des rushes utilisés est en HDR (iPhone 4K HDR : HLG ou PQ) ? Dessiner du HDR
+ * sur un canvas ordinaire délave/brûle les couleurs (surtout le PQ, irrécupérable). Dans ce cas on
+ * repasse par le serveur, qui convertit proprement le HDR en SDR (tonemap). Vérif rapide (en-têtes).
+ */
+export async function utiliseHDR(acces: AccesFichiers, rushIds: string[]): Promise<boolean> {
+	for (const id of rushIds) {
+		const f = acces.fichierRush(id);
+		if (!f) continue;
+		try {
+			const input = await ouvrirVideo(f);
+			const piste = await input.getPrimaryVideoTrack();
+			const hdr = piste ? await piste.hasHighDynamicRange().catch(() => false) : false;
+			input.dispose?.();
+			if (hdr) return true;
+		} catch {
+			/* illisible : on laissera le reste décider */
+		}
+	}
+	return false;
+}
+
 export async function exporterLocal(montage: Montage, acces: AccesFichiers, o: OptionsExport): Promise<Blob | null> {
 	const { width: W, height: H } = dimensions(montage.format, o.qualite);
 	const fps = o.fps || montage.fps || 30;

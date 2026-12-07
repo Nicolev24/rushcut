@@ -110,6 +110,11 @@
   affichée pendant la préparation). Le son est toujours remixé à part.
 - Le rendu sur GitHub (cloud) reste disponible en secours : si le navigateur ne sait pas fabriquer la vidéo
   (vieux Safari), le bouton bascule tout seul sur « Exporter en MP4 » (cloud).
+- **Vidéos HDR (iPhone 4K HDR, HLG ou PQ)** : dessiner du HDR sur un canvas ordinaire délave/brûle les
+  couleurs (le PQ devient tout blanc). Donc si un plan utilisé est en HDR (`utiliseHDR`,
+  `piste.hasHighDynamicRange()` de mediabunny), l'export **passe automatiquement par le serveur**, qui
+  convertit proprement le HDR en SDR (`tonemap=hable`, `traitement/sonde.mjs`) ; un message le dit. Les
+  vidéos normales (SDR) restent en export local rapide.
 - Code : `src/local/exportLocal.ts` (moteur), `src/local/audioMix.ts` (son), `src/montage/renduCanvas.ts`
   (dessin d'une image), `src/montage/planExport.ts` (copie/refabrication). Vérif bout-en-bout :
   `node outils/banc-essai/export-e2e.cjs` (fabrique un vrai MP4 dans un navigateur, fixtures ffmpeg).
