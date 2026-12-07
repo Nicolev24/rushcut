@@ -9,7 +9,8 @@ import { originaux } from '../../local/file';
 import { retrouverOriginaux } from '../../local/poignees';
 import { associer, type SegmentDemande } from '../../local/segments';
 import { abonnerPleineQualite, envoyerPleineQualite, etatsPleineQualite, pleineQualiteFaite } from '../../local/pleineQualite';
-import { exporterLocal, navigateurGereExport, utiliseHDR } from '../../local/exportLocal';
+import { navigateurGereExport, utiliseHDR } from '../../local/exportLocal';
+import { exporterLocalAuto } from '../../local/exportLocalAuto';
 import type { Montage } from '../../montage/schema';
 import { versSrt } from '../../montage/srt';
 import { LANGUES } from './FormulaireBrief';
@@ -374,13 +375,12 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		}
 		const nomFichier = `${(montage.titre || 'montage').replace(/[^\p{L}0-9 _-]/gu, '').trim() || 'montage'}.mp4`;
 		// Écriture directe sur le disque quand le navigateur le permet (gros vlogs), sinon téléchargement.
-		let writable: WritableStream | undefined;
-		let handle: { createWritable: () => Promise<WritableStream> } | null = null;
-		const saveApi = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<{ createWritable: () => Promise<WritableStream> }> }).showSaveFilePicker;
+		// Nicolas choisit l'emplacement (si son navigateur sait) ; le reste se fait en arrière-plan.
+		let handle: FileSystemFileHandle | undefined;
+		const saveApi = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker;
 		if (saveApi) {
 			try {
 				handle = await saveApi({ suggestedName: nomFichier, types: [{ description: 'Vidéo MP4', accept: { 'video/mp4': ['.mp4'] } }] });
-				writable = await handle!.createWritable();
 			} catch (e) {
 				if ((e as Error).name === 'AbortError') {
 					setEtape(null);
@@ -388,8 +388,8 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 				}
 			}
 		}
-		const blob = await exporterLocal(montage, acces, { qualite, fps: Number(fps), writable, onProgress: (p, et) => { setProgres(p); setEtape(et === 'fini' ? 'Finalisation' : `Fabrication de la vidéo (${Math.round(p * 100)} %)`); } });
-		if (writable) {
+		const blob = await exporterLocalAuto(montage, acces, { qualite, fps: Number(fps), handle, onProgress: (p, et) => { setProgres(p); setEtape(et === 'fini' ? 'Finalisation' : `Fabrication de la vidéo (${Math.round(p * 100)} %)`); } });
+		if (handle && !blob) {
 			setFiniLocal('Vidéo enregistrée sur ton ordinateur. ✓');
 		} else if (blob) {
 			const a = document.createElement('a');

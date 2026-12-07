@@ -66,10 +66,13 @@ Sur ordinateur (Chrome, Edge), « Ouvrir la carte SD / un dossier » lit tout le
   (`src/montage/auto.ts`) : phrases entières sans « euh », passages flous écartés, accroche, chronologie,
   musique choisie dans la bibliothèque, coupes calées sur le rythme, baisse de la musique pendant la parole.
 - **Chat et traduction** : même workflow, types `chat` et `traduction` (abonnement Claude nécessaire).
-- **Export sur l'ordinateur** (`src/local/exportLocal.ts`, `src/local/audioMix.ts`, `src/montage/renduCanvas.ts`,
-  `src/montage/planExport.ts`) : la vidéo finale est fabriquée **dans le navigateur** (WebCodecs + mediabunny),
-  sans cloud ; les passages sans habillage sont recopiés tels quels (méthode 2). Enregistrement direct sur le
-  disque si le navigateur le permet (Chrome/Edge), sinon téléchargement (Safari/iPad). Vérif :
+- **Export sur l'ordinateur** (`src/local/exportLocalAuto.ts` orchestre, `src/local/exportWorker.ts` fabrique
+  en arrière-plan, `src/local/exportLocal.ts` = moteur + secours, `src/local/audioMix.ts`,
+  `src/montage/renduCanvas.ts`, `src/montage/planExport.ts`) : la vidéo finale est fabriquée **dans le
+  navigateur** (WebCodecs + mediabunny), **en arrière-plan** (Web Worker, l'app reste fluide), sans cloud ;
+  les passages sans habillage sont recopiés tels quels (méthode 2). Écriture au fur et à mesure sur le disque
+  (fichier choisi sur Chrome/Edge, sinon fichier temporaire OPFS puis téléchargement sur Safari/iPad) : jamais
+  un film d'1 h gardé en mémoire. Si le worker échoue, repli automatique sur le moteur classique. Vérif :
   `node outils/banc-essai/export-e2e.cjs`.
 - **Export (secours cloud)** (`traitement/exporter.ts`, workflow `export.yml`) : si le navigateur ne sait pas
   fabriquer la vidéo, l'appareil relit les originaux et envoie seulement les passages utilisés

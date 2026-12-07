@@ -33,3 +33,17 @@ export function chargerPolices(): Promise<void> {
 export function famille(p: Police): string {
 	return `'${p}', -apple-system, 'Helvetica Neue', Arial, sans-serif`;
 }
+
+/**
+ * Liste des polices avec leur URL déjà résolue (via staticFile), pour les charger ailleurs que dans
+ * la page — par exemple dans le Web Worker d'export, qui n'a pas accès à `document` ni à remotion.
+ */
+export function policesPourWorker(): { famille: string; style: string; poids: string; plage: string; url: string }[] {
+	return (liste as { famille: string; style: string; poids: string; fichier: string; plage: string }[]).map((p) => ({
+		famille: p.famille,
+		style: p.style,
+		poids: p.poids,
+		plage: p.plage,
+		url: staticFile(`polices/${p.fichier}`)
+	}));
+}

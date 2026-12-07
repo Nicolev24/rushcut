@@ -119,6 +119,24 @@
   (dessin d'une image), `src/montage/planExport.ts` (copie/refabrication). Vérif bout-en-bout :
   `node outils/banc-essai/export-e2e.cjs` (fabrique un vrai MP4 dans un navigateur, fixtures ffmpeg).
 
+## Export en arrière-plan + gros export sûr (7 décembre 2026)
+- **L'export se fait en arrière-plan** (Web Worker) : l'app reste fluide pendant qu'elle fabrique la
+  vidéo, même pour un vlog d'1 h. Le son est mixé par la page puis envoyé au worker ; les images sont
+  fabriquées dans le worker, exactement comme avant (même rendu). Code : `src/local/exportWorker.ts`,
+  orchestré par `src/local/exportLocalAuto.ts` (messages : `src/local/exportTypes.ts`).
+- **Gros export sûr (plus de plantage « mémoire pleine »)** : la vidéo s'écrit au fur et à mesure sur le
+  disque. Sur Chrome/Edge, dans le fichier choisi par Nicolas. Quand le navigateur ne propose pas de
+  choisir le fichier (Safari / iPad), elle s'écrit dans un **fichier temporaire du navigateur (OPFS)**
+  puis est proposée au téléchargement **depuis ce fichier sur le disque** — on ne garde plus les ~7 Go
+  d'un film d'1 h en mémoire (c'était la cause des plantages). À défaut d'OPFS : rendu en mémoire (petits
+  montages), comme avant.
+- **Filet de sécurité** : si le worker ne peut pas tourner (vieux navigateur) ou échoue pour une raison
+  quelconque (par ex. une police qui ne se charge pas — vérifiée dans le worker pour ne jamais écrire un
+  sous-titre dans la mauvaise police), l'app retombe **toute seule** sur l'export classique éprouvé. Au
+  pire, c'est comme avant.
+- Vérifié bout-en-bout dans un vrai navigateur (chemin worker + OPFS ET chemin de secours) : MP4 lisible
+  (H.264 + son), bonne durée.
+
 ## Limites connues (choix du 0 €)
 - En envoi complet (secours), l'original est remplacé par une version 1080p après conversion.
 - Rendu de l'export sur GitHub : environ 1 à 2 fois la durée de la vidéo en 1080p, nettement plus en 4K.
