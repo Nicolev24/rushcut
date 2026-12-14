@@ -148,4 +148,43 @@ describe('montage automatique', () => {
 		const r = construireMontage({ rushes: [], analyses: {}, brief: Brief.parse({}), musiques: [], titreProjet: 'x' });
 		expect(r.montage.clips).toEqual([]);
 	});
+	it('les photos sont posées en plans plein écran, sans son, fixes, après les vidéos', () => {
+		const avecPhotos: InfoRush[] = [
+			...rushes,
+			{ id: 'p1', nom: 'IMG_9001.JPG', duree: 4, date: '2026-10-12T10:00:00Z', orientation: 'paysage', son: false, photo: true },
+			{ id: 'p2', nom: 'IMG_9002.JPG', duree: 4, date: '2026-10-14T10:00:00Z', orientation: 'portrait', son: false, photo: true }
+		];
+		const r = construireMontage({ rushes: avecPhotos, analyses, brief: Brief.parse({ duree_cible: 30, format: '16:9' }), musiques: [], titreProjet: 'x' });
+		const clipsPhoto = r.montage.clips.filter((c) => c.rush_id === 'p1' || c.rush_id === 'p2');
+		expect(clipsPhoto).toHaveLength(2);
+		// Plein écran, muet, fixe (aucun effet, pas de gel), 4 s.
+		for (const c of clipsPhoto) {
+			expect(c.volume).toBe(0);
+			expect(c.effets).toEqual([]);
+			expect(c.gel).toBe(false);
+			expect(c.sortie - c.entree).toBeCloseTo(4);
+		}
+		// Photo verticale dans un montage 16:9 : entière sur fond flou ; photo paysage : remplit.
+		expect(r.montage.clips.find((c) => c.rush_id === 'p1')!.fond).toBe('remplir');
+		expect(r.montage.clips.find((c) => c.rush_id === 'p2')!.fond).toBe('flou');
+		// Les photos arrivent après les plans vidéo, dans l'ordre chronologique.
+		const ordre = r.montage.clips.map((c) => c.rush_id);
+		expect(ordre.indexOf('p1')).toBeGreaterThan(ordre.lastIndexOf('r3'));
+		expect(ordre.indexOf('p1')).toBeLessThan(ordre.indexOf('p2'));
+		expect(r.resume).toContain('2 photos');
+		expect(valider(r.montage).ok).toBe(true);
+	});
+	it('une photo jamais analysée ni choisie comme une vidéo (même via un plan IA)', () => {
+		const photos: InfoRush[] = [{ id: 'p1', nom: 'IMG.JPG', duree: 4, date: null, orientation: 'paysage', son: false, photo: true }];
+		// Un plan IA qui citerait une photo par erreur ne doit pas la traiter comme une vidéo.
+		const r = construireMontage({
+			rushes: [...rushes, ...photos], analyses, brief: Brief.parse({}), musiques: [], titreProjet: 'x',
+			plan: { passages: [{ rush_id: 'r1', entree: 5.6, sortie: 9 }, { rush_id: 'p1', entree: 0, sortie: 2 }] }
+		});
+		// La photo n'est pas un passage vidéo : un seul plan vient de r1, la photo est posée à part en plein écran.
+		const plansPhoto = r.montage.clips.filter((c) => c.rush_id === 'p1');
+		expect(plansPhoto).toHaveLength(1);
+		expect(plansPhoto[0].sortie - plansPhoto[0].entree).toBeCloseTo(4);
+		expect(valider(r.montage).ok).toBe(true);
+	});
 });

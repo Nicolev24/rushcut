@@ -15,6 +15,13 @@ export interface Metadonnees {
 	appareil: string | null;
 	son: boolean;
 	intervalle_vignettes?: number;
+	/** Rush « photo » : image fixe (pas de vidéo ni de son). `duree` = durée par défaut à l'écran. */
+	photo?: boolean;
+}
+
+/** Rush qui est une photo (image fixe) et non une vidéo. */
+export function estPhotoRush(r: { metadonnees: Metadonnees | null }): boolean {
+	return r.metadonnees?.photo === true;
 }
 
 export type StatutRush = 'envoi' | 'en_attente' | 'traitement' | 'pret' | 'erreur' | 'preparation_locale';

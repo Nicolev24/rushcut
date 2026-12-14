@@ -43,6 +43,7 @@ async function mixerAudioPCM(montage: Montage, acces: AccesFichiers): Promise<Au
 		}
 	};
 	for (const id of rushAvecSon) {
+		if (acces.estPhoto?.(id)) continue; // une photo n'a pas de son
 		const f = acces.fichierRush(id);
 		if (f && !inputs.has(id)) {
 			try {
@@ -185,8 +186,9 @@ export async function exporterLocalAuto(montage: Montage, acces: AccesFichiers, 
 			sortie = { mode: 'memoire' };
 		}
 
+		const photos = rushes.filter((r) => acces.estPhoto?.(r.id)).map((r) => r.id);
 		const transferts: Transferable[] = audio ? [...audio.canaux] : [];
-		const r = await exporterViaWorker({ montage, qualite: o.qualite, fps: o.fps, rushes, images, bitmaps, audio, polices: policesPourWorker(), sortie }, transferts, o, nettoyerOPFS);
+		const r = await exporterViaWorker({ montage, qualite: o.qualite, fps: o.fps, rushes, photos, images, bitmaps, audio, polices: policesPourWorker(), sortie }, transferts, o, nettoyerOPFS);
 		console.info('[export] arrière-plan (worker)');
 		return r;
 	} catch (e) {

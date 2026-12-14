@@ -29,7 +29,12 @@ export interface InfoRush {
 	son: boolean;
 	/** Classement du tri (parole, ambiance, ratee, exclu) ; absent = déduit de l'analyse. */
 	type?: TypeRush;
+	/** Photo (image fixe) : posée en plan plein écran, sans son ni analyse. */
+	photo?: boolean;
 }
+
+/** Durée par défaut d'une photo à l'écran (secondes). */
+export const DUREE_PHOTO_CLIP = 4;
 
 export interface InfoMusique {
 	id: string;
@@ -305,7 +310,9 @@ function formaterDuree(s: number): string {
 
 export function construireMontage(e: Entrees): Resultat {
 	const { brief } = e;
-	const rushes = trierChrono(e.rushes.filter((r) => r.duree > 0.3));
+	// Les photos (images fixes) sont posées à part : elles ne passent ni par le tri ni par la sélection.
+	const photos = trierChrono(e.rushes.filter((r) => r.photo));
+	const rushes = trierChrono(e.rushes.filter((r) => !r.photo && r.duree > 0.3));
 	const parId = new Map(rushes.map((r) => [r.id, r]));
 	const L = longueurPlan(brief.rythme);
 
@@ -418,6 +425,27 @@ export function construireMontage(e: Entrees): Resultat {
 		t += sortie - entree - (transition ? Math.min(transition.duree, 0.4 * (sortie - entree)) : 0);
 	});
 
+	// Photos : un plan plein écran par photo, à la suite du montage (dans l'ordre chronologique),
+	// sans son, fixes (pas de mouvement), que Nicolas peut ensuite déplacer ou retirer dans l'éditeur.
+	for (const ph of photos) {
+		clips.push({
+			id: nid('c'),
+			rush_id: ph.id,
+			entree: 0,
+			sortie: DUREE_PHOTO_CLIP,
+			vitesse: 1,
+			volume: 0,
+			transition: undefined,
+			effets: [],
+			cadrage: { x: 0.5, y: 0.5, zoom: 1 },
+			// Photo verticale dans un montage horizontal (ou l'inverse) : entière, sur fond flou.
+			fond: ph.orientation === 'portrait' && brief.format === '16:9' ? 'flou' : 'remplir',
+			gel: false,
+			accents: [],
+			note: 'Photo'
+		});
+	}
+
 	const places = placer(clips);
 
 	// Plans de coupe proposés par l'IA, posés par-dessus les passages parlés (la voix continue).
@@ -526,7 +554,9 @@ export function construireMontage(e: Entrees): Resultat {
 	const dureeRushes = rushes.reduce((s, r) => s + r.duree, 0);
 	const retires = parIA ? 0 : candidats.filter((c) => c.score < 0.35).length;
 	const morceaux = [`${formaterDuree(dureeTotale)} gardées sur ${formaterDuree(dureeRushes)} de rushes`, `${clips.length} plans`];
-	const rushesUtilises = new Set(clips.map((c) => c.rush_id)).size;
+	if (photos.length) morceaux.push(`${photos.length} photo${photos.length > 1 ? 's' : ''}`);
+	const idsVideo = new Set(rushes.map((r) => r.id));
+	const rushesUtilises = new Set(clips.map((c) => c.rush_id).filter((id) => idsVideo.has(id))).size;
 	if (rushesUtilises < rushes.length) morceaux.push(`${rushes.length - rushesUtilises} rush(es) non utilisé(s)`);
 	if (retires) morceaux.push(`${retires} passage(s) flou(s), sombre(s) ou tremblé(s) écarté(s)`);
 	morceaux.push(musiqueChoisie ? `musique : ${musiqueChoisie.nom}` : brief.musique ? 'pas de musique (ajoute des morceaux dans « Musiques »)' : 'sans musique');

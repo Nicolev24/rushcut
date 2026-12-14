@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Rush } from '../api';
+import { estPhotoRush, type Rush } from '../api';
 import { date, duree, taille } from '../format';
 import { Fermer, Poubelle } from './Icones';
 import { lienOriginal } from '../local/file';
@@ -9,7 +9,9 @@ export default function Lecteur({ rush, onFermer, onSupprimer }: { rush: Rush; o
 	const [confirmer, setConfirmer] = useState(false);
 	const [erreur, setErreur] = useState(false);
 	const m = rush.metadonnees;
+	const photo = estPhotoRush(rush);
 	const source = lienOriginal(rush.id) ?? rush.proxy;
+	const imagePhoto = lienOriginal(rush.id) ?? rush.miniature;
 
 	useEffect(() => {
 		const touche = (e: KeyboardEvent) => e.key === 'Escape' && onFermer();
@@ -22,7 +24,11 @@ export default function Lecteur({ rush, onFermer, onSupprimer }: { rush: Rush; o
 	}, [onFermer]);
 
 	const infos: [string, string][] = [];
-	if (m) {
+	if (m && photo) {
+		infos.push(['Type', 'Photo']);
+		infos.push(['Taille', `${m.largeur}×${m.hauteur}`]);
+		if (m.date_prise) infos.push(['Prise le', date(m.date_prise)]);
+	} else if (m) {
 		infos.push(['Durée', duree(m.duree)]);
 		infos.push(['Original', `${m.largeur}×${m.hauteur} · ${Math.round(m.fps)} i/s`]);
 		infos.push(['Couleurs', m.dolby_vision ? 'Dolby Vision (converti)' : m.hdr ? `HDR ${m.hdr} (converti)` : 'SDR']);
@@ -45,7 +51,13 @@ export default function Lecteur({ rush, onFermer, onSupprimer }: { rush: Rush; o
 			</div>
 
 			<div className="flex min-h-0 flex-1 items-center justify-center px-2">
-				{source && !erreur ? (
+				{photo ? (
+					imagePhoto ? (
+						<img src={imagePhoto} alt="" className="max-h-full max-w-full rounded-xl" />
+					) : (
+						<p className="text-doux">Cette photo est sur ton autre appareil. Rechoisis-la ici pour la voir.</p>
+					)
+				) : source && !erreur ? (
 					<video
 						ref={video}
 						src={source}
@@ -65,7 +77,7 @@ export default function Lecteur({ rush, onFermer, onSupprimer }: { rush: Rush; o
 			</div>
 
 			<div className="space-y-3 px-4 pt-3 bas-sur">
-				{rush.vignettes && m?.intervalle_vignettes && (
+				{!photo && rush.vignettes && m?.intervalle_vignettes && (
 					<div className="overflow-x-auto rounded-xl">
 						<button
 							className="block h-12"

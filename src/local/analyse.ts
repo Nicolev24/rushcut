@@ -7,6 +7,12 @@ export function estVideo(nom: string, type = ''): boolean {
 	return type.startsWith('video/') || /\.(mov|mp4|m4v)$/i.test(nom);
 }
 
+/** Photo utile ? (jpeg, png, webp, et heic/heif de l'iPhone — lisibles seulement sur certains navigateurs). */
+export function estImage(nom: string, type = ''): boolean {
+	if (nom.startsWith('._') || nom.startsWith('.')) return false;
+	return type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(nom);
+}
+
 /** « +50.6123+003.7845+045.000/ » → { lat, lon } */
 export function lireGps(iso: string | null | undefined): { lat: number; lon: number } | null {
 	const m = /^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/.exec(iso ?? '');

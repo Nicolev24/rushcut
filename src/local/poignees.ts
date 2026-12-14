@@ -3,6 +3,7 @@
 // dans IndexedDB ; à l'export on relit les vidéos dedans et on les relie au montage, tout seul.
 //
 // Safari / iPad ne sait pas faire ça : dans ce cas on retombe sur le choix manuel (rien ne casse).
+import { estImage, estVideo } from './analyse';
 import { associerOriginaux, originaux } from './file';
 
 type Perm = 'granted' | 'denied' | 'prompt';
@@ -59,13 +60,13 @@ export async function dossierRetenu(projetId: string): Promise<boolean> {
 	return (await lireDossier(projetId)) !== null;
 }
 
-function estVideoNom(nom: string): boolean {
-	return /\.(mp4|mov|m4v|avi|mkv|webm|hevc)$/i.test(nom);
+function estMediaNom(nom: string): boolean {
+	return estVideo(nom) || estImage(nom);
 }
 
 async function listerVideos(dir: DirHandle, profondeur: number, out: File[]): Promise<void> {
 	for await (const h of dir.values()) {
-		if (h.kind === 'file' && estVideoNom(h.name)) {
+		if (h.kind === 'file' && estMediaNom(h.name)) {
 			try {
 				out.push(await (h as FileSystemFileHandle).getFile());
 			} catch {

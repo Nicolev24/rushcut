@@ -139,6 +139,27 @@
 - Vérifié bout-en-bout dans un vrai navigateur (chemin worker + OPFS ET chemin de secours) : MP4 lisible
   (H.264 + son), bonne durée.
 
+## Photos dans la vidéo (14 décembre 2026)
+- On peut maintenant **importer des photos** (JPG, PNG, WebP, HEIC/HEIF…) en plus des vidéos, dans le même
+  bouton « Importer vidéos / photos » (ou en déposant le dossier). Chaque photo garde son **original sur
+  l'appareil** (comme les vidéos) ; seule une petite image (1600 px) est envoyée pour l'aperçu.
+- **L'IA place les photos toute seule** : chaque photo devient un **plan plein écran de 4 secondes**, posé à
+  la suite du montage dans l'**ordre chronologique**. Nicolas peut ensuite la **déplacer, la raccourcir ou la
+  retirer** dans l'éditeur, comme un plan vidéo. Les photos sont **fixes** (aucun mouvement/zoom, choix du
+  patron), **sans son**. Une photo verticale dans un montage 16:9 (ou l'inverse) est montrée **entière sur fond
+  flou** ; sinon elle **remplit** l'écran.
+- Les photos **ne passent jamais par l'analyse vidéo** (pas de transcription, pas de tri, pas d'appel IA) :
+  elles sont simplement posées en plans. L'export local les lit depuis l'original sur l'appareil (image fixe,
+  jamais de HDR vidéo) et les refabrique en plein écran — vérifié bout-en-bout (MP4 lisible, photo visible).
+- Reste pour un prochain lot (**étape 2**) : pouvoir mettre une photo **en incrustation** (en petit, dans un
+  coin, par-dessus une vidéo pendant qu'on parle), avec un interrupteur plein écran ↔ incrustation.
+- Code : `src/local/photo.ts` (préparation), `src/local/analyse.ts` (`estImage`), `src/montage/auto.ts`
+  (pose des plans photo), `traitement/montage.ts` (photos écartées de l'analyse et du choix des prises),
+  aperçu `src/montage/rendu/Composition.tsx`, export `src/local/exportLocal.ts` / `exportWorker.ts`. Vérif
+  bout-en-bout : `node outils/banc-essai/export-e2e-photo.cjs`.
+- HEIC : sur Chrome/Edge (le PC de Nicolas) le navigateur ne sait pas toujours lire le `.HEIC` → message
+  clair en français proposant d'exporter la photo en JPEG. JPG/PNG/WebP passent partout.
+
 ## À faire
 - **Vraie recopie des passages non modifiés, sans ré-encodage** (export encore plus rapide et sans aucune
   perte sur les bouts de vidéo où tu n'as rien ajouté). C'est délicat : il faut découper exactement sur les

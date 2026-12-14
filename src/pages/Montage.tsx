@@ -1,6 +1,6 @@
 // Page « Montage » d'un projet : brief → génération par l'IA → éditeur façon CapCut → export.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { api, appel, type Projet, type Rush } from '../api';
+import { api, appel, estPhotoRush, type Projet, type Rush } from '../api';
 import Apercu, { type ApercuRef } from '../composants/montage/Apercu';
 import FormulaireBrief from '../composants/montage/FormulaireBrief';
 import { PanneauAudio, PanneauCadrage, PanneauEffets, PanneauFiltres, PanneauFormat, PanneauMontage, PanneauSousTitres, PanneauTexte, PanneauTransitions, PanneauVoix, type Contexte, type MusiqueBiblio } from '../composants/montage/Panneaux';
@@ -251,8 +251,10 @@ export default function PageMontage({ id }: { id: string }) {
 	const medias = useMemo(() => {
 		const m: Record<string, Media> = {};
 		for (const r of rushes) {
-			const url = lienOriginal(r.id) ?? r.proxy ?? null;
-			if (url) m[r.id] = { url };
+			const photo = estPhotoRush(r);
+			// Photo : l'image d'origine sur l'appareil (pleine qualité), sinon la version réduite envoyée.
+			const url = lienOriginal(r.id) ?? (photo ? r.miniature : r.proxy) ?? null;
+			if (url) m[r.id] = { url, photo };
 		}
 		return m;
 	}, [rushes, versionOriginaux]);

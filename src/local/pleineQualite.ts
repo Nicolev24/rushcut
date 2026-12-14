@@ -1,7 +1,7 @@
 // Export rapide en pleine qualité : pendant que Nicolas regarde et retouche son montage, l'app envoie
 // en arrière-plan les vidéos d'origine utilisées (telles quelles, sans les recompresser : rien à calculer
 // sur l'iPad). À l'export, la machine GitHub part de ces originaux : plus de préparation sur l'appareil.
-import type { Rush } from '../api';
+import { estPhotoRush, type Rush } from '../api';
 import { jetonActuel } from '../auth';
 import { originaux } from './file';
 
@@ -79,7 +79,8 @@ let file: Promise<void> = Promise.resolve();
  * l'appareil et pas déjà envoyées. Renvoie une promesse terminée quand tout est envoyé.
  */
 export function envoyerPleineQualite(rushes: Rush[]): Promise<void> {
-	const aFaire = rushes.filter((r) => r.source === 'local' && !r.original_envoye && originaux.has(r.id) && etats.get(r.id)?.etat !== 'fini' && etats.get(r.id)?.etat !== 'envoi');
+	// Les photos ne passent pas par là (pas de « vidéo d'origine » à envoyer pour l'export GitHub).
+	const aFaire = rushes.filter((r) => !estPhotoRush(r) && r.source === 'local' && !r.original_envoye && originaux.has(r.id) && etats.get(r.id)?.etat !== 'fini' && etats.get(r.id)?.etat !== 'envoi');
 	for (const r of aFaire) if (!etats.has(r.id) || etats.get(r.id)!.etat === 'erreur') etats.set(r.id, { etat: 'attente', progres: 0, taille: originaux.get(r.id)!.size });
 	if (aFaire.length) publier();
 	file = file.then(async () => {

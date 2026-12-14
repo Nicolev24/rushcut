@@ -35,6 +35,8 @@ export interface DemandeExport {
 	qualite: Qualite;
 	fps: number;
 	rushes: BlobNomme[];
+	/** Ids des rushes qui sont des photos (image fixe) : à dessiner tels quels, pas de décodage vidéo. */
+	photos: string[];
 	images: { id: string; blob: Blob; video: boolean }[];
 	bitmaps: BlobNomme[];
 	audio: AudioPCM | null;

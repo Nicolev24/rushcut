@@ -11,6 +11,8 @@ export interface Media {
 	url: string;
 	/** Le fichier commence à ce temps du rush d'origine (segments découpés pour l'export). */
 	decalage?: number;
+	/** Photo : image fixe (dessinée avec <Img>, sans son ni décodage vidéo). */
+	photo?: boolean;
 }
 
 export interface ProprietesMontage {
@@ -128,6 +130,24 @@ function Video({
 		transform: cadrage.zoom > 1 ? `scale(${cadrage.zoom})` : undefined,
 		transformOrigin: position
 	};
+	// Photo : image fixe, pas de son ni de décodage vidéo. Le reste du plan (look, effets, transitions,
+	// sous-titres, cadrage) s'applique normalement, puisque c'est juste l'image source qui ne bouge pas.
+	if (media.photo) {
+		return (
+			<>
+				{fond === 'flou' && (
+					<AbsoluteFill style={{ overflow: 'hidden' }}>
+						<AbsoluteFill style={{ filter: 'blur(40px) brightness(0.65) saturate(1.2)', transform: 'scale(1.15)' }}>
+							<Img src={src} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+						</AbsoluteFill>
+					</AbsoluteFill>
+				)}
+				<AbsoluteFill>
+					<Img src={src} style={style} />
+				</AbsoluteFill>
+			</>
+		);
+	}
 	// Dans l'aperçu (iPad, iPhone), le son passe par une piste audio séparée : Safari coupe le son
 	// d'une vidéo qui démarre après le premier toucher, mais pas celui des pistes audio partagées du
 	// lecteur (débloquées une fois pour toutes au premier « lecture »).

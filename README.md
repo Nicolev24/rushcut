@@ -33,6 +33,12 @@ sont envoyés (`src/local/`). L'export final relira les originaux sur l'appareil
 Sur ordinateur (Chrome, Edge), « Ouvrir la carte SD / un dossier » lit tout le dossier d'un coup
 (les fichiers GoPro `.LRV` / `.THM` sont ignorés).
 
+On peut aussi **importer des photos** (JPG, PNG, WebP, HEIC…) dans le même bouton : l'original reste sur
+l'appareil, seule une petite image (1600 px) est envoyée pour l'aperçu (`src/local/photo.ts`). L'IA pose
+chaque photo en **plan plein écran de 4 s**, à la suite du montage et dans l'ordre chronologique, fixe et
+sans son ; Nicolas la déplace ou la retire ensuite dans la timeline. Les photos ne passent pas par l'analyse
+vidéo.
+
 ### Secours : envoi complet (si l'appareil ne sait pas lire la vidéo)
 1. L'app envoie le fichier en morceaux de 32 Mo (3 à la fois). Si la connexion coupe, l'envoi
    réessaie tout seul ; si l'app est fermée, re-choisir le même fichier reprend là où il s'était arrêté.

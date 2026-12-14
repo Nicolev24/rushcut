@@ -17,6 +17,8 @@ export interface AccesFichiers {
 	urlAudio: (id: string) => string | null;
 	/** URL (locale/blob) d'un logo / image / capture (image fixe ou petite vidéo). */
 	urlImage: (id: string) => string | null;
+	/** Ce rush est-il une photo (image fixe) plutôt qu'une vidéo ? */
+	estPhoto?: (rushId: string) => boolean;
 }
 
 export interface OptionsExport {
@@ -87,9 +89,18 @@ export async function exporterLocal(montage: Montage, acces: AccesFichiers, o: O
 	const rushUtiles = new Set<string>([...places.map((p) => p.clip.rush_id), ...montage.superpositions.map((s) => s.rush_id)]);
 	const inputsVideo = new Map<string, Input>();
 	const sinks = new Map<string, CanvasSink>();
+	const photos = new Map<string, Image2D>(); // rushes « photo » : une image fixe par rush
 	for (const id of rushUtiles) {
 		const f = acces.fichierRush(id);
 		if (!f) continue;
+		if (acces.estPhoto?.(id)) {
+			try {
+				photos.set(id, await createImageBitmap(f));
+			} catch {
+				/* photo illisible : image noire pour ce plan */
+			}
+			continue;
+		}
 		try {
 			const input = await ouvrirVideo(f);
 			const piste = await input.getPrimaryVideoTrack();
@@ -176,8 +187,14 @@ export async function exporterLocal(montage: Montage, acces: AccesFichiers, o: O
 		for (const p of [...actifs, ...sups.map((s) => ({ clip: { rush_id: s.rush_id }, _sup: s }))] as never[]) {
 			const pp = p as { clip: { rush_id: string }; debut?: number; _sup?: (typeof montage.superpositions)[number] };
 			const rushId = pp.clip.rush_id;
+			if (frames.has(rushId)) continue;
+			const photo = photos.get(rushId);
+			if (photo) {
+				frames.set(rushId, photo); // photo : la même image, quel que soit l'instant
+				continue;
+			}
 			const sink = sinks.get(rushId);
-			if (!sink || frames.has(rushId)) continue;
+			if (!sink) continue;
 			const tS = pp._sup ? pp._sup.entree + (t - pp._sup.debut) * (pp._sup.vitesse || 1) : tempsSource(pp as never, t);
 			const wc = await sink.getCanvas(Math.max(0, tS)).catch(() => null);
 			if (wc) frames.set(rushId, (wc as { canvas: Image2D }).canvas ?? (wc as unknown as Image2D));

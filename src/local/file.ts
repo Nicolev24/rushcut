@@ -5,6 +5,8 @@ import { appel, api, type Rush } from '../api';
 import { jetonActuel } from '../auth';
 import { garderEcranAllume } from '../ecran';
 import { ajouterFichiers as envoyerEnEntier } from '../envois';
+import { estImage } from './analyse';
+import { preparerPhoto } from './photo';
 
 export type EtatPrep = 'attente' | 'lecture' | 'conversion' | 'images' | 'envoi' | 'fini' | 'erreur' | 'illisible';
 
@@ -158,6 +160,7 @@ async function envoyerFichier(rushId: string, nom: string, blob: Blob, progres?:
 // ------------------------------------------------------------------ traitement
 
 async function preparerUne(p: Preparation) {
+	if (estImage(p.nom, p.fichier.type)) return preparerUnePhoto(p);
 	maj(p, { etat: 'lecture', progression: 0, message: undefined });
 	const { rush } = await appel<{ rush: Rush }>(`/projets/${p.projetId}/rushes`, {
 		method: 'POST',
@@ -190,6 +193,35 @@ async function preparerUne(p: Preparation) {
 	await appel(`/rushes/${rush.id}/pret-local`, { method: 'POST', body: JSON.stringify({ metadonnees: r.metadonnees }) });
 	maj(p, { etat: 'fini', progression: 1 });
 	aProxifier.push({ rushId: rush.id, fichier: p.fichier, projetId: p.projetId });
+}
+
+// Une PHOTO : pas de son, pas de petite copie vidéo. On lit l'image, on envoie une version réduite
+// (miniature) et la fiche ; l'image d'origine reste sur l'ordinateur pour l'export en pleine qualité.
+async function preparerUnePhoto(p: Preparation) {
+	maj(p, { etat: 'images', progression: 0.2, message: undefined });
+	let r;
+	try {
+		r = await preparerPhoto(p.fichier);
+	} catch {
+		maj(p, { etat: 'illisible', message: 'Photo illisible sur cet ordinateur. Les photos « HEIC » de l’iPhone ne s’ouvrent pas ici : sur l’iPhone, Réglages → Appareil photo → Formats → « Le plus compatible », ou exporte-les en JPEG.' });
+		return;
+	}
+	const { rush } = await appel<{ rush: Rush }>(`/projets/${p.projetId}/rushes`, {
+		method: 'POST',
+		body: JSON.stringify({ mode: 'local', nom_fichier: p.nom, taille: p.taille, type_mime: p.fichier.type || 'image/jpeg', derniere_modif: p.fichier.lastModified })
+	});
+	maj(p, { rushId: rush.id });
+	originaux.set(rush.id, p.fichier);
+	if (rush.statut === 'pret') {
+		maj(p, { etat: 'fini', progression: 1, message: 'Déjà importée' });
+		return;
+	}
+	maj(p, { etat: 'envoi', progression: 0.7 });
+	// pret-local exige miniature.jpg ET vignettes.jpg : pour une photo, la même petite image fait les deux.
+	await envoyerFichier(rush.id, 'miniature.jpg', r.miniature);
+	await envoyerFichier(rush.id, 'vignettes.jpg', r.miniature);
+	await appel(`/rushes/${rush.id}/pret-local`, { method: 'POST', body: JSON.stringify({ metadonnees: r.metadonnees }) });
+	maj(p, { etat: 'fini', progression: 1 });
 }
 
 // ------------------------------------------------------------------ aperçu web (en arrière-plan)

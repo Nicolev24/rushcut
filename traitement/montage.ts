@@ -40,6 +40,8 @@ interface RushServeur {
 		cles?: number[];
 		mesures?: Mesure[];
 		plans?: number[];
+		/** Photo (image fixe) : jamais analysée comme une vidéo, posée en plan plein écran. */
+		photo?: boolean;
 	} | null;
 	proxy: string | null;
 	travail: string | null;
@@ -245,6 +247,8 @@ async function analyserTout(infos: Infos): Promise<Record<string, AnalyseRush>> 
 	const analyses: Record<string, AnalyseRush> = {};
 	const aFaire: { r: RushServeur; ancienne?: AnalyseRush }[] = [];
 	for (const r of infos.rushes) {
+		// Les photos (images fixes) ne sont jamais analysées comme des vidéos.
+		if (r.metadonnees?.photo === true) continue;
 		let ancienne: AnalyseRush | undefined;
 		if (r.analyse) {
 			try {
@@ -495,7 +499,8 @@ function versInfoRush(r: RushServeur, a?: AnalyseRush): InfoRush {
 		duree: r.metadonnees?.duree ?? a?.duree ?? 0,
 		date: r.metadonnees?.date_prise ?? null,
 		orientation: r.metadonnees?.orientation ?? 'paysage',
-		son: r.metadonnees?.son !== false
+		son: r.metadonnees?.son !== false,
+		photo: r.metadonnees?.photo === true
 	};
 }
 
@@ -531,9 +536,10 @@ async function principal() {
 	if (type === 'analyse' || type === 'montage') {
 		// Étapes 1 et 2 : choix des prises (toutes les vidéos comparées) et découpe au mot près.
 		await etat({ etape: 'l’IA compare les prises et choisit les bonnes', progression: 0.82 });
-		const infosR = infos.rushes.map((r) => versInfoRush(r, analyses[r.id]));
+		const videos = infos.rushes.filter((r) => r.metadonnees?.photo !== true);
+		const infosR = videos.map((r) => versInfoRush(r, analyses[r.id]));
 		const fiches = await choisirPrises(
-			infos.rushes.map((r) => ({ id: r.id, video: r.proxy ?? r.travail, planche: r.planches?.[0] ?? null, tri: r.tri ?? null, portrait: r.metadonnees?.orientation === 'portrait' })),
+			videos.map((r) => ({ id: r.id, video: r.proxy ?? r.travail, planche: r.planches?.[0] ?? null, tri: r.tri ?? null, portrait: r.metadonnees?.orientation === 'portrait' })),
 			infosR,
 			analyses,
 			Brief.parse(infos.demande.brief ?? {}),
@@ -547,6 +553,8 @@ async function principal() {
 			}
 	}
 	const rushes = infos.rushes.map((r) => versInfoRush(r, analyses[r.id]));
+	// Choix des passages et dérushage : uniquement les vidéos (les photos sont posées à part).
+	const rushesVideo = rushes.filter((r) => !r.photo);
 	if (ESSAI) return essai(infos, rushes, analyses);
 
 	if (type === 'analyse') {
@@ -572,11 +580,11 @@ async function principal() {
 
 	const brief = Brief.parse(infos.demande.brief ?? {});
 	await etat({ etape: abonnementClaude() ? 'l’IA choisit les meilleurs passages' : 'choix des meilleurs passages', progression: 0.75 });
-	const planIA = await planParClaude(infos, rushes, analyses, brief);
+	const planIA = await planParClaude(infos, rushesVideo, analyses, brief);
 	let plan = planIA;
 	if (!plan) {
 		// Sans IA : dérushage + bonnes prises seulement, dans l'ordre, jusqu'à la durée visée.
-		const cands = derusher(rushes, analyses, brief);
+		const cands = derusher(rushesVideo, analyses, brief);
 		const total = cands.filter((c) => !c.alerte).reduce((t, c) => t + c.duree, 0);
 		const choisis = planAutomatique(cands, Math.min(brief.duree_cible, total), brief.garder_parole);
 		if (choisis.length) plan = { passages: choisis.map((p) => ({ rush_id: p.rush_id, entree: p.entree, sortie: p.sortie, son: p.candidat.ambiance ? 'muet' : p.choix.son })) };
@@ -601,7 +609,7 @@ async function principal() {
 	}
 	if (!r) {
 		planUtilise = null;
-		const cands = derusher(rushes, analyses, brief);
+		const cands = derusher(rushesVideo, analyses, brief);
 		const total = cands.filter((c) => !c.alerte).reduce((t, c) => t + c.duree, 0);
 		const choisis = planAutomatique(cands, Math.min(brief.duree_cible, total), brief.garder_parole);
 		r = construireMontage({ ...entrees, plan: choisis.length ? { passages: choisis.map((p) => ({ rush_id: p.rush_id, entree: p.entree, sortie: p.sortie, son: p.candidat.ambiance ? 'muet' : p.choix.son })) } : undefined });

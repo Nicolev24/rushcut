@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type FormEvent } from 'react';
-import { api, type Projet, type Rush } from '../api';
+import { api, estPhotoRush, type Projet, type Rush } from '../api';
 import Dialogue from '../composants/Dialogue';
 import { Attention, Crayon, Envoyer, Film, Lecture, Poubelle, Relancer, Retour } from '../composants/Icones';
 import Lecteur from '../composants/Lecteur';
 import TriVideos from '../composants/TriVideos';
 import { abonner, ajouterFichiers, listeEnvois, quandRushEnvoye, reessayer, retirer, retirerTermines, type Envoi } from '../envois';
 import { ETAPES, duree, taille, tempsRestant } from '../format';
-import { estVideo } from '../local/analyse';
+import { estImage, estVideo } from '../local/analyse';
 import {
 	abonnerPreparations,
 	envoyerComplet,
@@ -67,17 +67,19 @@ export default function PageProjet({ id }: { id: string }) {
 
 	function ajouter(fichiers: FileList | File[] | null) {
 		if (!fichiers?.length) return;
-		const videos = Array.from(fichiers).filter((f) => estVideo(f.name, f.type));
-		if (!videos.length) {
-			setErreur('Aucune vidéo trouvée dans ta sélection.');
+		const tous = Array.from(fichiers);
+		const medias = tous.filter((f) => estVideo(f.name, f.type) || estImage(f.name, f.type));
+		if (!medias.length) {
+			setErreur('Aucune vidéo ni photo trouvée dans ta sélection.');
 			return;
 		}
-		if (videos.length < fichiers.length) setErreur('Certains fichiers ne sont pas des vidéos : ils ont été ignorés.');
-		// Un envoi complet interrompu (ancien mode) reprend tel quel ; tout le reste est préparé ici.
+		if (medias.length < tous.length) setErreur('Certains fichiers ne sont ni des vidéos ni des photos : ils ont été ignorés.');
+		// Un envoi complet de vidéo interrompu (ancien mode) reprend tel quel ; tout le reste (vidéos et
+		// photos) est préparé ici. Les photos ne sont jamais dans « interrompus ».
 		const interrompus = new Set(rushes.filter((r) => r.source === 'cloud' && r.statut === 'envoi').map((r) => `${r.nom_fichier}|${r.taille}`));
-		const aReprendre = videos.filter((f) => interrompus.has(`${f.name}|${f.size}`));
+		const aReprendre = medias.filter((f) => estVideo(f.name, f.type) && interrompus.has(`${f.name}|${f.size}`));
 		if (aReprendre.length) ajouterFichiers(id, aReprendre);
-		preparerFichiers(id, videos.filter((f) => !interrompus.has(`${f.name}|${f.size}`)));
+		preparerFichiers(id, medias.filter((f) => !interrompus.has(`${f.name}|${f.size}`)));
 	}
 
 	// Ordinateur (Chrome, Edge) : choisir directement la carte SD ou un dossier.
@@ -89,7 +91,7 @@ export default function PageProjet({ id }: { id: string }) {
 			const trouves: File[] = [];
 			const parcourir = async (d: FileSystemDirectoryHandle, profondeur: number) => {
 				for await (const h of (d as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
-					if (h.kind === 'file' && estVideo(h.name)) trouves.push(await (h as FileSystemFileHandle).getFile());
+					if (h.kind === 'file' && (estVideo(h.name) || estImage(h.name))) trouves.push(await (h as FileSystemFileHandle).getFile());
 					else if (h.kind === 'directory' && profondeur < 4 && !h.name.startsWith('.')) await parcourir(h as FileSystemDirectoryHandle, profondeur + 1);
 				}
 			};
@@ -205,7 +207,7 @@ export default function PageProjet({ id }: { id: string }) {
 				<input
 					ref={choix}
 					type="file"
-					accept="video/*,.mov,.mp4,.m4v"
+					accept="video/*,.mov,.mp4,.m4v,image/*,.jpg,.jpeg,.png,.webp,.heic,.heif"
 					multiple
 					className="hidden"
 					onChange={(e) => {
@@ -215,7 +217,7 @@ export default function PageProjet({ id }: { id: string }) {
 				/>
 				<div className="flex flex-wrap items-center gap-2">
 					<button className="bouton-principal flex-1 whitespace-nowrap" onClick={() => choix.current?.click()}>
-						<Envoyer /> Importer des vidéos
+						<Envoyer /> Importer vidéos / photos
 					</button>
 					{dossierPossible && (
 						<button className="bouton-secondaire flex-1 whitespace-nowrap" onClick={ouvrirDossier}>
@@ -438,6 +440,7 @@ function CarteRush({
 }) {
 	const m = r.metadonnees;
 	const pret = r.statut === 'pret';
+	const photo = estPhotoRush(r);
 	const partEnvoyee = r.nb_parts ? r.parts_faites.length / r.nb_parts : 0;
 	return (
 		<div className="overflow-hidden rounded-2xl bg-surface">
@@ -451,12 +454,18 @@ function CarteRush({
 				)}
 				{pret && (
 					<>
-						<span className="absolute inset-0 grid place-items-center opacity-0 transition hover:opacity-100">
-							<span className="grid size-12 place-items-center rounded-full bg-black/60">
-								<Lecture className="size-6" />
+						{!photo && (
+							<span className="absolute inset-0 grid place-items-center opacity-0 transition hover:opacity-100">
+								<span className="grid size-12 place-items-center rounded-full bg-black/60">
+									<Lecture className="size-6" />
+								</span>
 							</span>
-						</span>
-						{m && <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-semibold">{duree(m.duree)}</span>}
+						)}
+						{photo ? (
+							<span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-semibold">Photo</span>
+						) : (
+							m && <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-semibold">{duree(m.duree)}</span>
+						)}
 						<span className="absolute top-2 left-2 flex gap-1">
 							{m?.hdr && <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-bold tracking-wide">HDR</span>}
 							{r.source === 'local' && <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold">Sur ton appareil</span>}

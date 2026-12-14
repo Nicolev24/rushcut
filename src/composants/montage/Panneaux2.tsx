@@ -1,6 +1,6 @@
 // Panneaux : bibliothèque de rushes, versions, IA (chat), traduction, export.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { appel, type Rush } from '../../api';
+import { appel, estPhotoRush, type Rush } from '../../api';
 import { ajouterSuperposition, insererRush, remplacerRush } from '../../editeur/actions';
 import { modifier, nid, selectionner, useEditeur } from '../../editeur/etat';
 import { garderEcranAllume } from '../../ecran';
@@ -363,11 +363,13 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		const acces = {
 			fichierRush: (id: string) => originaux.get(id) ?? null,
 			urlAudio: (id: string) => audios[id] ?? null,
-			urlImage: (id: string) => audios[id] ?? null
+			urlImage: (id: string) => audios[id] ?? null,
+			estPhoto: (id: string) => (rushes[id] ? estPhotoRush(rushes[id]) : false)
 		};
 		// Vidéo HDR (iPhone 4K HDR) : l'export local délaverait/brûlerait les couleurs → on passe par le
 		// serveur, qui convertit proprement le HDR en SDR. On prévient, puis le bouton enchaîne sur le cloud.
-		const idsLocaux = rushUtiles.filter((r) => r.source === 'local').map((r) => r.id);
+		// Les photos ne sont pas concernées (image fixe, pas de HDR vidéo).
+		const idsLocaux = rushUtiles.filter((r) => r.source === 'local' && !estPhotoRush(r)).map((r) => r.id);
 		if (await utiliseHDR(acces, idsLocaux).catch(() => false)) {
 			setEtape(null);
 			setFiniLocal('Vidéo HDR : je l’exporte via le serveur pour garder les bonnes couleurs (un peu plus long).');
@@ -525,7 +527,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 						))}
 					</ul>
 					<p className="text-sm text-doux">Elles restent sur ton ordinateur, rien n’est envoyé. Tu peux toutes les sélectionner d’un coup.</p>
-					<input ref={choixLocal} type="file" accept="video/*,.mov,.mp4,.m4v" multiple className="hidden" onChange={(e) => void fichiersLocalChoisis(e.target.files)} />
+					<input ref={choixLocal} type="file" accept="video/*,.mov,.mp4,.m4v,image/*,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple className="hidden" onChange={(e) => void fichiersLocalChoisis(e.target.files)} />
 					<button className="bouton-principal w-full" onClick={() => choixLocal.current?.click()}>
 						Choisir les vidéos
 					</button>
