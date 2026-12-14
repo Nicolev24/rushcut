@@ -272,8 +272,10 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 		const taille = Number(corps.taille);
 		if (!nom || !Number.isFinite(taille) || taille <= 0) throw new ErreurHttp(400, 'Fichier illisible.');
 		if (taille > TAILLE_MAX_RUSH) throw new ErreurHttp(400, 'Ce fichier est trop gros (plus de 60 Go).');
-		const typeOk = /^video\//.test(corps.type_mime ?? '') || /\.(mov|mp4|m4v|hevc|mkv)$/i.test(nom);
-		if (!typeOk) throw new ErreurHttp(400, `« ${nom} » n'est pas une vidéo.`);
+		const typeMime = corps.type_mime ?? '';
+		const estVideo = /^video\//.test(typeMime) || /\.(mov|mp4|m4v|hevc|mkv)$/i.test(nom);
+		const estImage = /^image\//.test(typeMime) || /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(nom);
+		if (!estVideo && !estImage) throw new ErreurHttp(400, `« ${nom} » n'est ni une vidéo ni une photo.`);
 
 		if (corps.mode === 'local') {
 			// La vidéo reste sur l'appareil. Même fichier déjà ajouté ? On le reprend.
