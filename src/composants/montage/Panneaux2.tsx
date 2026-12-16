@@ -156,7 +156,8 @@ export function PanneauTraduire({ montage, onTraduire, attente }: { montage: Mon
 	const aucun = !(montage.sous_titres.pistes[montage.sous_titres.langue_origine]?.length) && !montage.textes.length;
 	return (
 		<div className="space-y-3">
-			<p className="text-sm text-doux">Traduit les sous-titres et les textes à l’écran. Langue d’origine : {LANGUES[montage.sous_titres.langue_origine] ?? montage.sous_titres.langue_origine}.</p>
+			<p className="text-sm text-doux">Traduit tes sous-titres {LANGUES[montage.sous_titres.langue_origine] ?? montage.sous_titres.langue_origine} (le texte que tu vois, avec tes corrections) et les textes à l’écran — pas l’audio.</p>
+			<p className="rounded-xl bg-surface-2 px-3 py-2 text-xs text-doux">Corrige d’abord tes sous-titres, puis traduis : la traduction suit ton texte. Si tu les corriges encore après, relance « Traduire » pour mettre à jour.</p>
 			{existantes.length > 1 && <p className="text-sm">Déjà disponibles : {existantes.map((l) => LANGUES[l] ?? l).join(', ')}</p>}
 			<div className="flex flex-wrap gap-2">
 				{Object.entries(LANGUES)
