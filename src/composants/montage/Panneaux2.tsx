@@ -398,16 +398,23 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 				}
 			}
 		}
-		const blob = await exporterLocalAuto(montage, acces, { qualite, fps: Number(fps), handle, onProgress: (p, et) => { setProgres(p); setEtape(et === 'fini' ? 'Finalisation' : `Fabrication de la vidéo (${Math.round(p * 100)} %)`); } });
-		if (handle && !blob) {
-			setFiniLocal('Vidéo enregistrée sur ton ordinateur. ✓');
-		} else if (blob) {
-			const a = document.createElement('a');
-			a.href = URL.createObjectURL(blob);
-			a.download = nomFichier;
-			a.click();
-			setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-			setFiniLocal('Vidéo téléchargée. ✓');
+		// On garde l'écran allumé le temps de la fabrication : sinon le téléphone/iPad se verrouille,
+		// met l'app en pause et l'export s'interrompt (« il charge puis ça disparaît »).
+		const libererEcran = garderEcranAllume();
+		try {
+			const blob = await exporterLocalAuto(montage, acces, { qualite, fps: Number(fps), handle, onProgress: (p, et) => { setProgres(p); setEtape(et === 'fini' ? 'Finalisation' : `Fabrication de la vidéo (${Math.round(p * 100)} %)`); } });
+			if (handle && !blob) {
+				setFiniLocal('Vidéo enregistrée sur ton ordinateur. ✓');
+			} else if (blob) {
+				const a = document.createElement('a');
+				a.href = URL.createObjectURL(blob);
+				a.download = nomFichier;
+				a.click();
+				setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+				setFiniLocal('Vidéo téléchargée. ✓');
+			}
+		} finally {
+			libererEcran();
 		}
 		setEtape(null);
 		setProgres(0);
@@ -582,6 +589,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 					<div className="h-2 overflow-hidden rounded-full bg-surface-2">
 						<div className="h-full bg-accent transition-[width]" style={{ width: `${Math.round(progres * 100)}%` }} />
 					</div>
+					{local && <p className="text-xs text-doux">L’écran reste allumé. Laisse l’app ouverte (ne change pas d’application) le temps de la fabrication.</p>}
 				</div>
 			)}
 			{erreur && <p className="rounded-xl bg-erreur/10 p-3 text-sm text-erreur">{erreur}</p>}
