@@ -131,7 +131,7 @@ async function exporter(d: DemandeExport): Promise<void> {
 		if (!blob) continue;
 		if (estPhoto.has(id)) {
 			try {
-				photos.set(id, await createImageBitmap(blob));
+				photos.set(id, await createImageBitmap(blob, { imageOrientation: 'from-image' }));
 			} catch {
 				/* photo illisible : image noire */
 			}

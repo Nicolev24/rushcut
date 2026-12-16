@@ -33,7 +33,7 @@ async function principal() {
 		montage.sous_titres.langue = infos.export.langue;
 	}
 	// Passages découpés par l'appareil : ils commencent exactement à l'entrée du plan.
-	const medias: Record<string, { url: string; decalage: number }> = {};
+	const medias: Record<string, { url: string; decalage: number; largeur?: number; hauteur?: number }> = {};
 	for (const plan of [...montage.clips, ...montage.superpositions]) {
 		const seg = infos.medias[plan.id];
 		if (seg?.type === 'segment') medias[plan.id] = { url: seg.url, decalage: plan.entree };
@@ -61,6 +61,11 @@ async function principal() {
 			try {
 				const sonde = JSON.parse(await lancer('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', join(pub, nom)]));
 				const info = analyserSonde(sonde);
+				// Dimensions réelles (rotation appliquée) : évitent de zoomer-couper une source verticale.
+				if (info.largeur && info.hauteur) {
+					m.largeur = info.largeur;
+					m.hauteur = info.hauteur;
+				}
 				const debutU = Math.max(0, Math.min(...plans.map((p) => p.entree)) - 1);
 				const finU = Math.min(info.duree || Infinity, Math.max(...plans.map((p) => p.sortie)) + 1);
 				const prepare = join(pub, `p_${cle}.mp4`);

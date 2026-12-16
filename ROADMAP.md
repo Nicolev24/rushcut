@@ -161,6 +161,23 @@
 - HEIC : sur Chrome/Edge (le PC de Nicolas) le navigateur ne sait pas toujours lire le `.HEIC` → message
   clair en français proposant d'exporter la photo en JPEG. JPG/PNG/WebP passent partout.
 
+## Portrait et photos : plus de zoom qui coupe l'image (16 décembre 2026)
+- **Une interview filmée en portrait, ou une photo verticale, n'est plus zoomée-coupée** dans un montage
+  16:9 : elle est montrée **entière, avec des bandes floues sur les côtés**. La règle est géométrique et
+  s'applique **au rendu** (aperçu, export sur l'ordinateur ET export sur le serveur) : si « remplir »
+  couperait plus de ~28 % de l'image (source très verticale dans un cadre horizontal, ou l'inverse), on
+  bascule tout seul sur « image entière + flou » — **même pour un montage déjà fabriqué** où le plan était
+  resté en « remplir ». Donc il suffit de **refaire l'export** d'un ancien montage pour corriger. Règle
+  commune : `src/montage/rendu/fond.ts` (`fondSansRecadrageAbusif`), utilisée par `Composition.tsx`
+  (aperçu + serveur) et `renduCanvas.ts` (ordinateur) ; dimensions réelles passées au rendu
+  (`traitement/exporter.ts` via ffprobe, `src/pages/Montage.tsx` via les métadonnées). Test :
+  `tests/fond_portrait.test.ts`.
+- **Photos d'iPhone prises en portrait** : elles sont stockées en paysage + un drapeau de rotation (EXIF).
+  On lit maintenant les photos avec `imageOrientation: 'from-image'` (à l'import `src/local/photo.ts` et à
+  l'export `exportLocal.ts` / `exportWorker.ts`) : la photo est **à l'endroit** et reconnue « portrait »
+  (donc fond flou automatique). ⚠️ Pour une photo **importée avant ce correctif**, la petite image déjà
+  enregistrée peut rester mal orientée : **la ré-importer une fois** la corrige.
+
 ## Export plus robuste (16 décembre 2026)
 - **L'écran reste allumé pendant l'export sur l'appareil.** Sur téléphone/iPad, quand l'écran se
   verrouillait tout seul, le navigateur mettait l'app en pause et l'export s'interrompait (« il charge,

@@ -5,6 +5,7 @@ import { AbsoluteFill, Audio, Freeze, Img, OffthreadVideo, Sequence, continueRen
 import { placer, volumeMusique, enImages } from '../plan';
 import type { Clip, Effet, Encart, ImageEcran, LigneSousTitre, Montage, Superposition, Texte, Transition } from '../schema';
 import { renduLook } from './looks';
+import { fondSansRecadrageAbusif } from './fond';
 import { chargerPolices, famille } from './polices';
 
 export interface Media {
@@ -13,6 +14,9 @@ export interface Media {
 	decalage?: number;
 	/** Photo : image fixe (dessinée avec <Img>, sans son ni décodage vidéo). */
 	photo?: boolean;
+	/** Dimensions réelles (après rotation) : servent à ne jamais recadrer une source très verticale. */
+	largeur?: number;
+	hauteur?: number;
 }
 
 export interface ProprietesMontage {
@@ -117,8 +121,10 @@ function Video({
 	fond?: 'remplir' | 'flou' | 'noir';
 	gel?: boolean;
 }) {
-	const { fps } = useVideoConfig();
+	const { fps, width: cadreL, height: cadreH } = useVideoConfig();
 	if (!media) return <AbsoluteFill style={{ background: '#111' }} />;
+	// Ne jamais zoomer-couper une source très verticale (ou horizontale) dans un cadre de forme différente.
+	fond = fondSansRecadrageAbusif(fond, media.largeur, media.hauteur, cadreL, cadreH);
 	const debutFichier = Math.max(0, entree - (media.decalage ?? 0));
 	const src = adresse(media.url);
 	const position = `${cadrage.x * 100}% ${cadrage.y * 100}%`;

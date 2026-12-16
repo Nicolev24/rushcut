@@ -95,7 +95,7 @@ export async function exporterLocal(montage: Montage, acces: AccesFichiers, o: O
 		if (!f) continue;
 		if (acces.estPhoto?.(id)) {
 			try {
-				photos.set(id, await createImageBitmap(f));
+				photos.set(id, await createImageBitmap(f, { imageOrientation: 'from-image' }));
 			} catch {
 				/* photo illisible : image noire pour ce plan */
 			}

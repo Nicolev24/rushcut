@@ -48,7 +48,9 @@ async function reduire(bitmap: ImageBitmap, coteMax: number, qualite: number): P
 export async function preparerPhoto(fichier: File): Promise<ResultatPhoto> {
 	let bitmap: ImageBitmap;
 	try {
-		bitmap = await createImageBitmap(fichier);
+		// `imageOrientation: 'from-image'` applique la rotation EXIF : une photo d'iPhone prise en portrait
+		// est stockée en paysage + un drapeau de rotation ; sans ça elle serait vue « paysage » et recadrée.
+		bitmap = await createImageBitmap(fichier, { imageOrientation: 'from-image' });
 	} catch {
 		throw new Error('illisible');
 	}

@@ -254,7 +254,7 @@ export default function PageMontage({ id }: { id: string }) {
 			const photo = estPhotoRush(r);
 			// Photo : l'image d'origine sur l'appareil (pleine qualité), sinon la version réduite envoyée.
 			const url = lienOriginal(r.id) ?? (photo ? r.miniature : r.proxy) ?? null;
-			if (url) m[r.id] = { url, photo };
+			if (url) m[r.id] = { url, photo, largeur: r.metadonnees?.largeur, hauteur: r.metadonnees?.hauteur };
 		}
 		return m;
 	}, [rushes, versionOriginaux]);

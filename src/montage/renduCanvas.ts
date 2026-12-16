@@ -3,6 +3,7 @@
 // réglages que l'aperçu (looks, sous-titres, textes) pour que le rendu colle à ce que Nicolas voit.
 // Volontairement proche de src/montage/rendu/Composition.tsx. Pur sauf le dessin (canvas).
 import { placer, tempsSource } from './plan';
+import { fondSansRecadrageAbusif } from './rendu/fond';
 import { renduLook } from './rendu/looks';
 import type { Montage } from './schema';
 
@@ -28,6 +29,10 @@ function dessinerVideo(ctx: Ctx, img: Image2D, W: number, H: number, fond: 'remp
 	const ih = hauteurImg(img);
 	if (!iw || !ih) return;
 	const zoom = (cad.zoom || 1) * zoomSup;
+	// Ne jamais zoomer-couper une source très verticale (ou horizontale) dans un cadre de forme différente :
+	// « remplir » couperait l'essentiel (ex. interview filmée en portrait dans un montage 16:9) → image
+	// entière sur fond flou. S'applique même à un montage déjà fabriqué resté en « remplir ».
+	fond = fondSansRecadrageAbusif(fond, iw, ih, W, H);
 	if (fond === 'flou' || fond === 'noir') {
 		if (fond === 'flou') {
 			// Fond : la même image étirée et floutée.
