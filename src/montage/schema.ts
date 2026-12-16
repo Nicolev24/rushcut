@@ -119,6 +119,8 @@ export const SousTitres = z.object({
 	style: StyleSousTitres.default(StyleSousTitres.parse({})),
 	/** Mots-clés choisis par le monteur, mis en couleur dans les sous-titres. */
 	mots_cles: z.array(z.string().max(40)).max(40).default([]),
+	/** Le monteur a corrigé les sous-titres à la main : ne plus les régénérer depuis la transcription. */
+	manuel: z.boolean().default(false),
 	pistes: z.record(z.string().max(5), z.array(LigneSousTitre)).default({})
 });
 export type SousTitres = z.infer<typeof SousTitres>;

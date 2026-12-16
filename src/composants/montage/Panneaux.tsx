@@ -583,8 +583,10 @@ export function PanneauSousTitres({ ctx }: { ctx: Contexte }) {
 	const ligne = sel?.type === 'sous_titre' ? lignes.find((l) => l.id === sel.id) : undefined;
 	const majSt = (champs: Partial<typeof st>, fusion?: string) => modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, ...champs } }), { fusion });
 	const majStyle = (champs: Partial<typeof st.style>, fusion?: string) => majSt({ style: { ...st.style, ...champs } }, fusion);
+	// Dès qu'on corrige une ligne à la main, on marque les sous-titres « pris en main » : ils ne seront
+	// plus régénérés depuis la transcription (sinon la correction serait effacée à la coupe suivante).
 	const majLigne = (champs: Partial<(typeof lignes)[number]>, fusion?: string) =>
-		ligne && modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, pistes: { ...m.sous_titres.pistes, [langue]: lignes.map((l) => (l.id === ligne.id ? { ...l, ...champs, ...(champs.texte ? { mots: [] } : {}) } : l)) } } }), { fusion });
+		ligne && modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, manuel: true, pistes: { ...m.sous_titres.pistes, [langue]: lignes.map((l) => (l.id === ligne.id ? { ...l, ...champs, ...(champs.texte !== undefined ? { mots: [] } : {}) } : l)) } } }), { fusion });
 	const telechargerSrt = () => {
 		const blob = new Blob([versSrt(lignes)], { type: 'application/x-subrip' });
 		const a = document.createElement('a');
@@ -615,7 +617,7 @@ export function PanneauSousTitres({ ctx }: { ctx: Contexte }) {
 						<Curseur libelle="Début" valeur={ligne.debut} min={Math.max(0, ligne.debut - 3)} max={ligne.fin - 0.2} pas={0.05} format={(v) => `${v.toFixed(2)} s`} onChange={(debut) => majLigne({ debut }, `std-${ligne.id}`)} />
 						<Curseur libelle="Fin" valeur={ligne.fin} min={ligne.debut + 0.2} max={ligne.fin + 3} pas={0.05} format={(v) => `${v.toFixed(2)} s`} onChange={(fin) => majLigne({ fin }, `stf-${ligne.id}`)} />
 					</div>
-					<button className="bouton flex w-full bg-erreur/15 text-erreur" onClick={() => { modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, pistes: { ...m.sous_titres.pistes, [langue]: lignes.filter((l) => l.id !== ligne.id) } } })); selectionner(null); }}>
+					<button className="bouton flex w-full bg-erreur/15 text-erreur" onClick={() => { modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, manuel: true, pistes: { ...m.sous_titres.pistes, [langue]: lignes.filter((l) => l.id !== ligne.id) } } })); selectionner(null); }}>
 						Supprimer cette ligne
 					</button>
 				</div>
@@ -655,7 +657,7 @@ export function PanneauSousTitres({ ctx }: { ctx: Contexte }) {
 				<Puces valeurs={POSITIONS} valeur={st.style.position} noms={NOMS_POS} onChange={(position) => majStyle({ position })} />
 			</div>
 			<div className="flex gap-2">
-				<button className="bouton-secondaire flex-1" disabled={!Object.keys(analyses).length} onClick={() => { modifier((m) => rafraichirParole(m, analyses, true)); ctx.message('Sous-titres refaits à partir de la parole.'); }}>
+				<button className="bouton-secondaire flex-1" disabled={!Object.keys(analyses).length} onClick={() => { modifier((m) => rafraichirParole({ ...m, sous_titres: { ...m.sous_titres, manuel: false } }, analyses, true)); ctx.message('Sous-titres refaits à partir de la parole.'); }}>
 					Refaire depuis la parole
 				</button>
 				<button className="bouton-secondaire flex-1" disabled={!lignes.length} onClick={telechargerSrt}>

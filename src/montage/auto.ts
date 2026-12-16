@@ -583,6 +583,10 @@ export function rafraichirParole(montage: Montage, analyses: Record<string, Anal
 		}
 	}
 	const st = montage.sous_titres;
+	// Le monteur a corrigé ses sous-titres à la main : on ne les régénère JAMAIS depuis la
+	// transcription (sinon ses corrections seraient effacées à chaque coupe/rognage) ; on ne
+	// rafraîchit que les moments de parole (pour le ducking de la musique).
+	if (st.manuel) return Montage.parse({ ...montage, parole: fusionner(parole, 0.4) });
 	const origine = st.langue_origine || 'fr';
 	const lignes = lignesSousTitres(places, analyses, st.style.modele === 'reels' ? 'reels' : st.style.modele === 'karaoke' || st.style.modele === 'gros_centre' ? 'court' : 'long', st.mots_cles);
 	const pistes = plansChanges ? { [origine]: lignes } : { ...st.pistes, [origine]: lignes };

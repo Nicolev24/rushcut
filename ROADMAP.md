@@ -33,6 +33,7 @@
 
 ## Phase 4 — Sous-titres et traduction ✅ (en test)
 - [x] Sous-titres automatiques depuis la transcription, modifiables (texte et timing), refaits automatiquement quand on change les plans
+- [x] **Correction (16 décembre 2026)** : dès qu'on corrige un sous-titre à la main, ils sont « pris en main » et **ne sont plus régénérés depuis la transcription** quand on coupe / rogne / supprime un plan (avant, les corrections étaient effacées à la coupe suivante). Bouton « Refaire depuis la parole » pour revenir aux sous-titres automatiques. Drapeau `sous_titres.manuel` dans le schéma, respecté par `rafraichirParole`.
 - [x] Styles : classique, mot par mot surligné (TikTok), gros centré, encadré + police, couleur, surlignage, contour, taille, position
 - [x] Traduction (Claude, abonnement) des sous-titres et des textes à l'écran ; une vidéo par langue à l'export ; fichier .srt
 
