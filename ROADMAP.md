@@ -161,6 +161,21 @@
 - HEIC : sur Chrome/Edge (le PC de Nicolas) le navigateur ne sait pas toujours lire le `.HEIC` → message
   clair en français proposant d'exporter la photo en JPEG. JPG/PNG/WebP passent partout.
 
+## Export plus robuste (16 décembre 2026)
+- **L'écran reste allumé pendant l'export sur l'appareil.** Sur téléphone/iPad, quand l'écran se
+  verrouillait tout seul, le navigateur mettait l'app en pause et l'export s'interrompait (« il charge,
+  puis le chargement disparaît, je dois tout recommencer »). On tient maintenant le verrou
+  `garderEcranAllume()` (`src/ecran.ts`, déjà utilisé pour l'envoi) pendant toute la fabrication locale,
+  relâché à la fin ; petit mot à l'écran « Laisse l'app ouverte ». ⚠️ Limite du téléphone (règle Apple/
+  Android, pas un bug) : si Nicolas **change d'app** ou **éteint** lui-même, le calcul sur l'appareil
+  s'arrête quand même — pour ce cas, c'est la fabrication **sur le serveur** (cloud) qui convient (elle
+  existe déjà en secours ; un vrai bouton reste à ajouter si besoin).
+- **Plus de disparition silencieuse.** En cas d'échec, le vrai message s'affiche, avec un **détail
+  technique sélectionnable** (pour qu'il puisse me le montrer), et un mot clair quand il ferme la fenêtre
+  « Où enregistrer ? ». Garde-fou anti-blocage : si le worker ne répond plus pendant 3 min, on l'arrête et
+  on bascule sur l'export classique éprouvé au lieu de « charger » sans fin. Code :
+  `src/composants/montage/Panneaux2.tsx`, `src/local/exportLocalAuto.ts`.
+
 ## À faire
 - **Vraie recopie des passages non modifiés, sans ré-encodage** (export encore plus rapide et sans aucune
   perte sur les bouts de vidéo où tu n'as rien ajouté). C'est délicat : il faut découper exactement sur les
