@@ -208,6 +208,8 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 	const [etape, setEtape] = useState<string | null>(null);
 	const [progres, setProgres] = useState(0);
 	const [erreur, setErreur] = useState<string | null>(null);
+	// Détail technique du dernier échec d'export (pour que Nicolas puisse me le montrer d'une capture).
+	const [detailExport, setDetailExport] = useState<string | null>(null);
 	const [manquants, setManquants] = useState<{ besoins: SegmentDemande[]; exportId: string } | null>(null);
 	const [local] = useState(() => navigateurGereExport());
 	const [finiLocal, setFiniLocal] = useState<string | null>(null);
@@ -312,6 +314,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		} catch (e) {
 			setEtape(null);
 			setErreur(e instanceof Error ? e.message : 'L’export n’a pas pu démarrer.');
+			setDetailExport(detailDe(e));
 		}
 	}
 
@@ -337,6 +340,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		} catch (e) {
 			setEtape(null);
 			setErreur(e instanceof Error ? e.message : 'L’envoi des passages a échoué.');
+			setDetailExport(detailDe(e));
 		}
 	}
 
@@ -386,7 +390,10 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 				handle = await saveApi({ suggestedName: nomFichier, types: [{ description: 'Vidéo MP4', accept: { 'video/mp4': ['.mp4'] } }] });
 			} catch (e) {
 				if ((e as Error).name === 'AbortError') {
+					// Nicolas a fermé la fenêtre « Où enregistrer ? » : on s'arrête proprement, avec un mot.
 					setEtape(null);
+					setProgres(0);
+					setFiniLocal('Export annulé (tu as fermé la fenêtre d’enregistrement). Reclique « Exporter » quand tu veux.');
 					return true;
 				}
 			}
@@ -422,6 +429,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		} catch (e) {
 			setEtape(null);
 			setErreur(messageExport(e));
+			setDetailExport(detailDe(e));
 		}
 	}
 
@@ -430,14 +438,26 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		return msg && msg.length < 140 ? msg : 'L’export a échoué. Réessaie.';
 	}
 
+	// Détail technique court (nom + message de l'erreur) à afficher sous le message simple, pour le diagnostic.
+	function detailDe(e: unknown): string {
+		if (e instanceof Error) return `${e.name}: ${e.message}`.slice(0, 300);
+		return String(e).slice(0, 300);
+	}
+
 	/** Bouton principal : on fabrique sur l'ordinateur si possible, sinon (ou en cas d'échec) via le cloud. */
 	async function exporterMaintenant() {
+		setErreur(null);
+		setDetailExport(null);
 		if (local) {
 			try {
 				if (await exporterSurPC()) return; // true = fait sur l'ordinateur (ou attente des vidéos)
 				// false = vidéo HDR : on enchaîne sur le cloud (couleurs correctes)
 			} catch (e) {
-				setErreur(`${messageExport(e)} On réessaie via le cloud…`);
+				// L'export sur l'ordinateur a échoué : on garde le détail et on tente le cloud.
+				setEtape(null);
+				setProgres(0);
+				setErreur(`${messageExport(e)} J’essaie maintenant via le serveur (un peu plus long).`);
+				setDetailExport(detailDe(e));
 			}
 		}
 		await exporter();
@@ -565,6 +585,11 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 				</div>
 			)}
 			{erreur && <p className="rounded-xl bg-erreur/10 p-3 text-sm text-erreur">{erreur}</p>}
+			{detailExport && (
+				<p className="select-all break-words rounded-xl bg-surface-2 p-2 text-xs text-doux">
+					Détail technique (à me montrer si ça recommence) : {detailExport}
+				</p>
+			)}
 
 			{exports.length > 0 && (
 				<div className="space-y-2">

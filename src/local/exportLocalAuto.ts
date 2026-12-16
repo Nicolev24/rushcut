@@ -119,13 +119,23 @@ async function rassemblerBlobs(montage: Montage, acces: AccesFichiers) {
 function exporterViaWorker(demande: Omit<DemandeExport, 'type'>, transferts: Transferable[], o: OptionsExportAuto, nettoyerOPFS?: () => void): Promise<Blob | null> {
 	return new Promise((resolve, reject) => {
 		const worker = new Worker(new URL('./exportWorker.ts', import.meta.url), { type: 'module' });
+		// Garde-fou anti-blocage : si le worker n'envoie plus AUCUN signe de vie pendant 3 min (onglet
+		// en manque de mémoire, décodage figé…), on l'arrête et on bascule sur l'export classique
+		// éprouvé, plutôt que de laisser « charger » sans fin. Remis à zéro à chaque message.
+		let minuteur: ReturnType<typeof setTimeout>;
+		const relancerGarde = () => {
+			clearTimeout(minuteur);
+			minuteur = setTimeout(() => fin(() => reject(new Error('le worker ne répond plus (export figé)'))), 180000);
+		};
 		const fin = (f: () => void) => {
+			clearTimeout(minuteur);
 			worker.terminate();
 			f();
 		};
 		o.signal?.addEventListener('abort', () => fin(() => reject(new Error('annulé'))), { once: true });
 		worker.onerror = (ev) => fin(() => reject(new Error(ev.message || 'le worker a échoué')));
 		worker.onmessage = async (ev: MessageEvent<ReponseExport>) => {
+			relancerGarde();
 			const m = ev.data;
 			if (m.type === 'progres') {
 				o.onProgress?.(m.p, m.etape === 'fini' ? 'fini' : 'fabrication de la vidéo');
@@ -149,6 +159,7 @@ function exporterViaWorker(demande: Omit<DemandeExport, 'type'>, transferts: Tra
 				}
 			}
 		};
+		relancerGarde();
 		worker.postMessage({ type: 'go', ...demande }, transferts);
 	});
 }
