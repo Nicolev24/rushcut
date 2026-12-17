@@ -150,21 +150,38 @@ export function PanneauIA({ onEnvoyer, attente, dernier, onAnnulerDernier }: { o
 
 // ------------------------------------------------------------------ Traduction
 
-export function PanneauTraduire({ montage, onTraduire, attente }: { montage: Montage; onTraduire: (langues: string[]) => void; attente: boolean }) {
+export function PanneauTraduire({ montage, onTraduire, attente, onVoir }: { montage: Montage; onTraduire: (langues: string[]) => void; attente: boolean; onVoir: (langue: string) => void }) {
 	const existantes = Object.keys(montage.sous_titres.pistes);
 	const [choix, setChoix] = useState<string[]>([]);
 	const aucun = !(montage.sous_titres.pistes[montage.sous_titres.langue_origine]?.length) && !montage.textes.length;
+	// Langue actuellement montrée dans l'aperçu (si les sous-titres sont affichés).
+	const vue = montage.sous_titres.actif ? montage.sous_titres.langue : null;
 	return (
 		<div className="space-y-3">
 			<p className="text-sm text-doux">Traduit tes sous-titres {LANGUES[montage.sous_titres.langue_origine] ?? montage.sous_titres.langue_origine} (le texte que tu vois, avec tes corrections) et les textes à l’écran — pas l’audio.</p>
 			<p className="rounded-xl bg-surface-2 px-3 py-2 text-xs text-doux">Corrige d’abord tes sous-titres, puis traduis : la traduction suit ton texte. Si tu les corriges encore après, relance « Traduire » pour mettre à jour.</p>
-			{existantes.length > 1 && <p className="text-sm">Déjà disponibles : {existantes.map((l) => LANGUES[l] ?? l).join(', ')}</p>}
+			{existantes.length > 1 && (
+				<div className="space-y-1">
+					<p className="text-sm font-semibold">Voir dans l’aperçu :</p>
+					<div className="flex flex-wrap gap-2">
+						{existantes.map((l) => (
+							<button key={l} className={`min-h-10 rounded-full px-4 text-sm ${vue === l ? 'bg-accent' : 'bg-surface-2'}`} onClick={() => onVoir(l)}>
+								{LANGUES[l] ?? l}
+								{l === montage.sous_titres.langue_origine ? ' (original)' : ''}
+							</button>
+						))}
+					</div>
+					<p className="text-xs text-doux">Touche une langue pour l’afficher tout de suite sur la vidéo.</p>
+				</div>
+			)}
+			<p className="pt-1 text-sm font-semibold">Ajouter une traduction :</p>
 			<div className="flex flex-wrap gap-2">
 				{Object.entries(LANGUES)
 					.filter(([k]) => k !== montage.sous_titres.langue_origine)
 					.map(([k, v]) => (
 						<button key={k} className={`min-h-10 rounded-full px-4 text-sm ${choix.includes(k) ? 'bg-accent' : 'bg-surface-2'}`} onClick={() => setChoix((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))}>
 							{v}
+							{existantes.includes(k) ? ' ✓' : ''}
 						</button>
 					))}
 			</div>
@@ -172,7 +189,7 @@ export function PanneauTraduire({ montage, onTraduire, attente }: { montage: Mon
 			<button className="bouton-principal w-full" disabled={!choix.length || attente || aucun} onClick={() => onTraduire(choix)}>
 				{attente ? 'Envoi…' : 'Traduire'}
 			</button>
-			<p className="text-xs text-doux">Ensuite, choisis la langue affichée dans « Sous-titres », ou au moment d’exporter (une vidéo par langue).</p>
+			<p className="text-xs text-doux">À l’export, tu choisis la langue (une vidéo par langue).</p>
 		</div>
 	);
 }

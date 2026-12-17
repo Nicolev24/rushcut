@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, appel, estPhotoRush, type Projet, type Rush } from '../api';
 import Apercu, { type ApercuRef } from '../composants/montage/Apercu';
-import FormulaireBrief from '../composants/montage/FormulaireBrief';
+import FormulaireBrief, { LANGUES } from '../composants/montage/FormulaireBrief';
 import { PanneauAudio, PanneauCadrage, PanneauEffets, PanneauFiltres, PanneauFormat, PanneauMontage, PanneauSousTitres, PanneauTexte, PanneauTransitions, PanneauVoix, type Contexte, type MusiqueBiblio } from '../composants/montage/Panneaux';
 import BarreOutils from '../composants/montage/BarreOutils';
 import { PanneauBibliotheque, PanneauExport, PanneauIA, PanneauTraduire, PanneauVersions, type VersionResume } from '../composants/montage/Panneaux2';
@@ -388,7 +388,17 @@ export default function PageMontage({ id }: { id: string }) {
 				) : (
 					<p className="text-sm text-doux">Touche une superposition (piste bleue).</p>
 				))}
-			{panneau === 'traduire' && <PanneauTraduire montage={montage} attente={attente || Boolean(generation)} onTraduire={(langues) => void lancer({ type: 'traduction', langues })} />}
+			{panneau === 'traduire' && (
+				<PanneauTraduire
+					montage={montage}
+					attente={attente || Boolean(generation)}
+					onTraduire={(langues) => void lancer({ type: 'traduction', langues })}
+					onVoir={(l) => {
+						modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, langue: l, actif: true } }));
+						message(`Aperçu des sous-titres en ${LANGUES[l] ?? l}.`);
+					}}
+				/>
+			)}
 			{panneau === 'ia' && (
 				<PanneauIA
 					attente={attente || Boolean(generation)}

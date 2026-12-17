@@ -161,6 +161,14 @@
 - HEIC : sur Chrome/Edge (le PC de Nicolas) le navigateur ne sait pas toujours lire le `.HEIC` → message
   clair en français proposant d'exporter la photo en JPEG. JPG/PNG/WebP passent partout.
 
+## Voir une traduction tout de suite (17 décembre 2026)
+- Après « Traduire », la traduction était bien ajoutée mais **n'apparaissait pas à l'écran** : l'aperçu
+  restait dans la langue d'origine et les sous-titres n'étaient pas forcément affichés. Le panneau
+  **Traduire** montre maintenant **« Voir dans l'aperçu : Français (original) · Néerlandais… »** : un
+  appui affiche tout de suite cette langue sur la vidéo (bascule `sous_titres.langue` + active l'affichage
+  des sous-titres). Les langues déjà traduites sont cochées (✓) dans la liste d'ajout. `PanneauTraduire`
+  (`src/composants/montage/Panneaux2.tsx`), câblé dans `src/pages/Montage.tsx` (`onVoir`).
+
 ## Portrait et photos : plus de zoom qui coupe l'image (16 décembre 2026)
 - **Une interview filmée en portrait, ou une photo verticale, n'est plus zoomée-coupée** dans un montage
   16:9 : elle est montrée **entière, avec des bandes floues sur les côtés**. La règle est géométrique et
