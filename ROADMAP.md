@@ -180,6 +180,15 @@
   (aperçu + serveur) et `renduCanvas.ts` (ordinateur) ; dimensions réelles passées au rendu
   (`traitement/exporter.ts` via ffprobe, `src/pages/Montage.tsx` via les métadonnées). Test :
   `tests/fond_portrait.test.ts`.
+- **Correctif (17 décembre 2026) : l'export sur l'ordinateur déformait encore les plans portrait.**
+  L'aperçu était bon, mais à l'export local chaque image était d'abord **étirée** à la taille du cadre
+  (16:9) avant d'arriver au rendu : la règle « image entière + flou » ne pouvait donc jamais s'appliquer,
+  et une interview portrait sortait large et aplatie. On décode désormais chaque image **à sa vraie
+  forme** (portrait ou paysage), mise à l'échelle pour tenir dans le cadre sans déformation
+  (`src/local/exportWorker.ts` : la taille du `CanvasSink` suit `displayWidth/displayHeight` du plan au
+  lieu de la taille de sortie). Le compositeur ajoute alors tout seul les bandes floues. Vérifié sur une
+  vraie vidéo portrait : le carré de contrôle reste carré, bandes floues sur les côtés
+  (`outils/banc-essai/export-e2e-portrait.cjs`).
 - **Photos d'iPhone prises en portrait** : elles sont stockées en paysage + un drapeau de rotation (EXIF).
   On lit maintenant les photos avec `imageOrientation: 'from-image'` (à l'import `src/local/photo.ts` et à
   l'export `exportLocal.ts` / `exportWorker.ts`) : la photo est **à l'endroit** et reconnue « portrait »

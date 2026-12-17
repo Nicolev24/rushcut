@@ -142,7 +142,14 @@ async function exporter(d: DemandeExport): Promise<void> {
 			const piste = await input.getPrimaryVideoTrack();
 			if (!piste) continue;
 			inputsVideo.set(id, input);
-			sinks.set(id, new CanvasSink(piste, { width: W, height: H, fit: 'fill' }));
+			// On décode chaque image à sa VRAIE forme (portrait ou paysage), mise à
+			// l'échelle pour tenir dans le cadre de sortie sans jamais être déformée.
+			// Le compositeur (dessinerImage) s'occupe ensuite du cadrage et du flou.
+			const dl = piste.displayWidth || W;
+			const dh = piste.displayHeight || H;
+			const e = Math.min(W / dl, H / dh);
+			const pair = (x: number) => Math.max(2, Math.round((x * e) / 2) * 2);
+			sinks.set(id, new CanvasSink(piste, { width: pair(dl), height: pair(dh), fit: 'fill' }));
 		} catch {
 			/* rush illisible : image noire */
 		}
