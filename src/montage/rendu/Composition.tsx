@@ -5,7 +5,7 @@ import { AbsoluteFill, Audio, Freeze, Img, OffthreadVideo, Sequence, continueRen
 import { placer, volumeMusique, enImages } from '../plan';
 import type { Clip, Effet, Encart, ImageEcran, LigneSousTitre, Montage, Superposition, Texte, Transition } from '../schema';
 import { renduLook } from './looks';
-import { fondSansRecadrageAbusif } from './fond';
+import { fondSansRecadrageAbusif, filtreFondFlou } from './fond';
 import { chargerPolices, famille } from './polices';
 
 export interface Media {
@@ -143,7 +143,7 @@ function Video({
 			<>
 				{fond === 'flou' && (
 					<AbsoluteFill style={{ overflow: 'hidden' }}>
-						<AbsoluteFill style={{ filter: 'blur(40px) brightness(0.65) saturate(1.2)', transform: 'scale(1.15)' }}>
+						<AbsoluteFill style={{ filter: filtreFondFlou(cadreL, cadreH), transform: 'scale(1.3)' }}>
 							<Img src={src} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
 						</AbsoluteFill>
 					</AbsoluteFill>
@@ -174,7 +174,7 @@ function Video({
 		<>
 			{fond === 'flou' && (
 				<AbsoluteFill style={{ overflow: 'hidden' }}>
-					<AbsoluteFill style={{ filter: 'blur(40px) brightness(0.65) saturate(1.2)', transform: 'scale(1.15)' }}>
+					<AbsoluteFill style={{ filter: filtreFondFlou(cadreL, cadreH), transform: 'scale(1.3)' }}>
 						{lecture(0, { width: '100%', height: '100%', objectFit: 'cover' })}
 					</AbsoluteFill>
 				</AbsoluteFill>

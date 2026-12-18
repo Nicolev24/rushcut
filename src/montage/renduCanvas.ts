@@ -3,7 +3,7 @@
 // réglages que l'aperçu (looks, sous-titres, textes) pour que le rendu colle à ce que Nicolas voit.
 // Volontairement proche de src/montage/rendu/Composition.tsx. Pur sauf le dessin (canvas).
 import { placer, tempsSource } from './plan';
-import { fondSansRecadrageAbusif } from './rendu/fond';
+import { fondSansRecadrageAbusif, filtreFondFlou } from './rendu/fond';
 import { renduLook } from './rendu/looks';
 import type { Montage } from './schema';
 
@@ -35,10 +35,10 @@ function dessinerVideo(ctx: Ctx, img: Image2D, W: number, H: number, fond: 'remp
 	fond = fondSansRecadrageAbusif(fond, iw, ih, W, H);
 	if (fond === 'flou' || fond === 'noir') {
 		if (fond === 'flou') {
-			// Fond : la même image étirée et floutée.
+			// Fond : la même image étirée et TRÈS floutée (on ne doit plus distinguer l'image sur les côtés).
 			ctx.save();
-			ctx.filter = 'blur(40px) brightness(0.65)';
-			const couvre = Math.max(W / iw, H / ih) * 1.15;
+			ctx.filter = filtreFondFlou(W, H);
+			const couvre = Math.max(W / iw, H / ih) * 1.3;
 			ctx.drawImage(img, (W - iw * couvre) / 2, (H - ih * couvre) / 2, iw * couvre, ih * couvre);
 			ctx.restore();
 		} else {

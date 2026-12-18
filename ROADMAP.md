@@ -180,6 +180,14 @@
   (aperçu + serveur) et `renduCanvas.ts` (ordinateur) ; dimensions réelles passées au rendu
   (`traitement/exporter.ts` via ffprobe, `src/pages/Montage.tsx` via les métadonnées). Test :
   `tests/fond_portrait.test.ts`.
+- **Règle ferme + flou plus fort (18 décembre 2026, demande de Nicolas).** Une vidéo (ou photo)
+  **portrait dans un format paysage n'est JAMAIS découpée sur les côtés** : toujours image entière + flou,
+  quel que soit le format paysage (avant, c'était un seuil géométrique ; maintenant c'est garanti).
+  Et le flou de fond est **beaucoup plus fort** (« on ne doit plus voir l'image sur les côtés ») :
+  il était fixe à 40 px (faible sur une image 4K), il est désormais **proportionnel à la taille**
+  (≈ 11 % du petit côté, de 60 à 160 px) et plus sombre, identique dans l'aperçu et les deux exports.
+  Formule commune `rayonFlou` / `filtreFondFlou` dans `src/montage/rendu/fond.ts`, utilisée par
+  `Composition.tsx` (aperçu + serveur) et `renduCanvas.ts` (ordinateur). Tests : `tests/fond_portrait.test.ts`.
 - **Correctif (17 décembre 2026) : l'export sur l'ordinateur déformait encore les plans portrait.**
   L'aperçu était bon, mais à l'export local chaque image était d'abord **étirée** à la taille du cadre
   (16:9) avant d'arriver au rendu : la règle « image entière + flou » ne pouvait donc jamais s'appliquer,
