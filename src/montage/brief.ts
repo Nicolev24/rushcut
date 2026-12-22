@@ -9,7 +9,7 @@ export const PLATEFORMES = ['youtube', 'instagram', 'tiktok', 'linkedin', 'faceb
 export const Brief = z.object({
 	texte: z.string().max(4000).default(''),
 	titre: z.string().max(120).default(''),
-	duree_cible: z.number().min(5).max(1800).default(180),
+	duree_cible: z.number().min(5).max(5400).default(180),
 	format: z.enum(Object.keys(FORMATS) as [Format, ...Format[]]).default('16:9'),
 	rythme: z.enum(RYTHMES).default('equilibre'),
 	ambiance: z.enum(AMBIANCES).default('douce'),
@@ -39,7 +39,7 @@ export const MODELES: ModeleBrief[] = [
 	{
 		id: 'vlog',
 		nom: 'Vlog voyage',
-		description: '16:9 · 5-10 min · chronologique · titres de lieux · musique calme',
+		description: '16:9 · 7 min (jusqu’à 1 h 30) · chronologique · titres de lieux · musique calme',
 		brief: { format: '16:9', duree_cible: 420, rythme: 'calme', ambiance: 'douce', chronologique: true, titres_lieux: true, plateforme: 'youtube', look: 'voyage', musique: true }
 	},
 	{

@@ -48,7 +48,7 @@ export async function deciderHabillage(m: Montage, brief: Brief, logos: { id: st
 	if (!lignes.length) return [];
 	const duree = m.clips.reduce((t, c) => t + (c.sortie - c.entree) / c.vitesse, 0);
 	const r = await claudeJsonRepli<{ elements?: ElementHabillage[] }>({
-		modeles: ['sonnet', 'opus', 'haiku'],
+		modeles: ['opus', 'sonnet', 'haiku'],
 		systeme: 'Tu es le monteur vidéo de Nicolas. Tu réponds uniquement en JSON, en français.',
 		prompt: `${SKILL_HABILLAGE}
 

@@ -210,7 +210,7 @@ export async function routesAppPhase2(req: Request, env: Env, url: URL, chemin: 
 		const projet = await exigerProjet(env, p[1]);
 		const c = (await req.json()) as { type?: string; brief?: unknown; demande?: string; montage_id?: string; langues?: string[] };
 		const type = ['montage', 'chat', 'traduction', 'analyse'].includes(c.type ?? '') ? c.type! : 'montage';
-		const enCours = await un<{ id: string }>(env, "select id from generations where projet_id = ? and statut in ('attente','en_cours') and maj_le > ?", projet.id, new Date(Date.now() - 45 * 60 * 1000).toISOString());
+		const enCours = await un<{ id: string }>(env, "select id from generations where projet_id = ? and statut in ('attente','en_cours') and maj_le > ?", projet.id, new Date(Date.now() - 90 * 60 * 1000).toISOString());
 		if (enCours) throw new ErreurHttp(409, 'Un travail de l’IA est déjà en cours pour ce projet. Attends qu’il se termine.');
 		const prets = await un<{ n: number }>(env, "select count(*) as n from rushes where projet_id = ? and statut = 'pret'", projet.id);
 		if (!prets?.n) throw new ErreurHttp(400, 'Ajoute au moins une vidéo prête avant de générer un montage.');

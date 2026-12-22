@@ -29,6 +29,10 @@ export type Mesure = z.infer<typeof Mesure>;
 export const TYPES_RUSH = ['parole', 'ambiance', 'ratee', 'exclu'] as const;
 export type TypeRush = (typeof TYPES_RUSH)[number];
 
+/** Bon moment repéré dans une longue prise (vlog) : le montage peut en utiliser plusieurs. */
+export const Extrait = z.object({ debut: z.number(), fin: z.number(), type: z.enum(['parole', 'ambiance']).default('parole'), sujet: z.string().default(''), note: z.number().default(5) });
+export type Extrait = z.infer<typeof Extrait>;
+
 export const FicheRush = z.object({
 	/** parole : quelqu'un explique quelque chose, on garde le son ; ambiance : images d'illustration, son coupé + musique ;
 	 *  ratee : prise ratée ou doublon d'une meilleure prise ; exclu : inutilisable (sol, poche, flou). */
@@ -50,7 +54,9 @@ export const FicheRush = z.object({
 	scene: z.string().default(''),
 	choisie: z.boolean().nullable().default(null),
 	complete: z.boolean().nullable().default(null),
-	probleme: z.string().default('')
+	probleme: z.string().default(''),
+	/** Longue prise : tous les bons moments (vide pour une vidéo courte). */
+	extraits: z.array(Extrait).default([])
 });
 export type FicheRush = z.infer<typeof FicheRush>;
 
@@ -68,6 +74,8 @@ export const AnalyseRush = z.object({
 	mesures: z.array(Mesure).default([]),
 	moments: z.array(Moment).default([]),
 	resume: z.string().default(''),
+	/** Transcription relue par Claude (noms propres, mots mal entendus). */
+	relu: z.boolean().default(false),
 	vision: z.boolean().default(false),
 	/** Voix HUMAINE (détecteur Silero) : le bruit, le vent ou une machine n'y sont pas. null = pas encore écouté. */
 	voix: z.array(z.tuple([z.number(), z.number()])).nullable().default(null),

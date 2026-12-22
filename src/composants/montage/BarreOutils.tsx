@@ -1,7 +1,7 @@
 // Barre d'outils du bas, comme dans CapCut / VN : les outils principaux, et quand on touche un
 // élément de la timeline, ses outils à lui (avec une flèche pour revenir).
 import type { ReactNode } from 'react';
-import { arretSurImage, deplacerClip, dupliquerClip, supprimerClip } from '../../editeur/actions';
+import { arretSurImage, deplacerClip, dupliquerClip, incrusterPhoto, photoPleinEcran, supprimerClip } from '../../editeur/actions';
 import { modifier, nid, selectionner, type Selection } from '../../editeur/etat';
 import { couperA } from '../../montage/plan';
 import type { Montage } from '../../montage/schema';
@@ -21,7 +21,8 @@ export default function BarreOutils({
 	temps,
 	panneau,
 	ouvrir,
-	message
+	message,
+	estPhoto
 }: {
 	montage: Montage;
 	selection: Selection | null;
@@ -29,6 +30,7 @@ export default function BarreOutils({
 	panneau: string | null;
 	ouvrir: (p: string | null) => void;
 	message: (m: string) => void;
+	estPhoto: (rushId: string) => boolean;
 }) {
 	const couper = () => {
 		const r = couperA(montage.clips, temps, () => nid('c'));
@@ -40,15 +42,24 @@ export default function BarreOutils({
 	let boutons: Bouton[];
 	if (selection?.type === 'clip') {
 		const id = selection.id;
-		titre = 'Plan';
+		const photo = estPhoto(montage.clips.find((c) => c.id === id)?.rush_id ?? '');
+		titre = photo ? 'Photo' : 'Plan';
+		const incruster = () => {
+			const r = incrusterPhoto(montage, id, () => nid('s'));
+			if (!r) return message('Il faut au moins une vidéo à côté pour poser la photo dessus.');
+			modifier(() => r.montage, { plans: true });
+			selectionner({ type: 'superposition', id: r.id });
+			message('La photo s’affiche en petit, par-dessus la vidéo.');
+		};
 		boutons = [
+			...(photo ? [{ cle: 'incruster', nom: 'Incruster', icone: Ic.cadrage, action: incruster }] : []),
 			{ cle: 'couper', nom: 'Couper', icone: Ic.ciseaux, action: couper },
 			{ cle: 'montage', nom: 'Réglages', icone: Ic.vitesse },
 			{ cle: 'cadrage', nom: 'Cadrage', icone: Ic.cadrage },
 			{ cle: 'effets', nom: 'Effets', icone: Ic.effets },
 			{ cle: 'filtres', nom: 'Filtre', icone: Ic.filtre },
 			{ cle: 'transitions', nom: 'Transition', icone: Ic.transition },
-			{ cle: 'gel', nom: 'Figer', icone: Ic.gel, action: () => { modifier((m) => arretSurImage(m, temps, () => nid('c')), { plans: true }); message('Arrêt sur image de 2 s ajouté.'); } },
+			...(photo ? [] : [{ cle: 'gel', nom: 'Figer', icone: Ic.gel, action: () => { modifier((m) => arretSurImage(m, temps, () => nid('c')), { plans: true }); message('Arrêt sur image de 2 s ajouté.'); } }]),
 			{ cle: 'bibliotheque', nom: 'Remplacer', icone: Ic.remplacer },
 			{ cle: 'avant', nom: 'Avant', icone: Ic.gauche, action: () => modifier((m) => deplacerClip(m, id, -1), { plans: true }) },
 			{ cle: 'apres', nom: 'Après', icone: Ic.droite, action: () => modifier((m) => deplacerClip(m, id, 1), { plans: true }) },
@@ -77,15 +88,24 @@ export default function BarreOutils({
 		titre = 'Sous-titre';
 		boutons = [{ cle: 'sous_titres', nom: 'Modifier', icone: Ic.sousTitres }];
 	} else if (selection?.type === 'superposition') {
-		titre = 'Superposition';
+		const photo = estPhoto(montage.superpositions.find((x) => x.id === selection.id)?.rush_id ?? '');
+		titre = photo ? 'Photo' : 'Superposition';
+		const pleinEcran = () => {
+			const r = photoPleinEcran(montage, selection.id, () => nid('c'));
+			if (!r) return;
+			modifier(() => r.montage, { plans: true });
+			selectionner({ type: 'clip', id: r.id });
+			message('La photo est de nouveau en plein écran, dans la suite du film.');
+		};
 		boutons = [
+			...(photo ? [{ cle: 'plein', nom: 'Plein écran', icone: Ic.format, action: pleinEcran }] : []),
 			{ cle: 'superposition', nom: 'Réglages', icone: Ic.cadrage },
 			{ cle: 'supprimer', nom: 'Supprimer', icone: Ic.poubelle, danger: true, action: () => { modifier((m) => ({ ...m, superpositions: m.superpositions.filter((x) => x.id !== selection.id) })); selectionner(null); } }
 		];
 	} else {
 		boutons = [
 			{ cle: 'couper', nom: 'Couper', icone: Ic.ciseaux, action: couper },
-			{ cle: 'bibliotheque', nom: 'Vidéos', icone: Ic.plus },
+			{ cle: 'bibliotheque', nom: 'Ajouter', icone: Ic.plus },
 			{ cle: 'audio', nom: 'Musique', icone: Ic.musique },
 			{ cle: 'voix', nom: 'Voix off', icone: Ic.micro },
 			{ cle: 'texte', nom: 'Texte', icone: Ic.texte },

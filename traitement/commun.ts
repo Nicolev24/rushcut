@@ -142,12 +142,15 @@ export const abonnementClaude = () => Boolean(process.env.CLAUDE_CODE_OAUTH_TOKE
 
 /** Environnement SANS clé d'API : Claude Code utilise alors l'abonnement (0 € d'API). */
 function envAbonnement(): NodeJS.ProcessEnv {
-	const env = { ...process.env };
+	// Un long film demande une longue réponse (des centaines de passages).
+	const env: NodeJS.ProcessEnv = { CLAUDE_CODE_MAX_OUTPUT_TOKENS: '64000', ...process.env };
 	delete env.ANTHROPIC_API_KEY;
 	delete env.ANTHROPIC_AUTH_TOKEN;
 	delete env.ANTHROPIC_BASE_URL;
 	return env;
 }
+
+const vusServis = new Set<string>();
 
 export class ClaudeIndisponible extends Error {}
 
@@ -190,11 +193,16 @@ export async function claudeJson<T>(o: { systeme: string; prompt: string; schema
 		}
 		throw new ClaudeIndisponible(raison.slice(0, 300));
 	}
-	let d: { is_error?: boolean; result?: string; structured_output?: unknown };
+	let d: { is_error?: boolean; result?: string; structured_output?: unknown; modelUsage?: Record<string, unknown> };
 	try {
 		d = JSON.parse(sortie);
 	} catch {
 		throw new ClaudeIndisponible('réponse illisible');
+	}
+	const servi = Object.keys(d.modelUsage ?? {}).filter((m) => !m.includes('haiku') || o.modele === 'haiku').join(', ');
+	if (servi && !vusServis.has(servi)) {
+		vusServis.add(servi);
+		console.log(`modèle utilisé : ${servi}`);
 	}
 	if (d.is_error) throw new ClaudeIndisponible(String(d.result ?? '').slice(0, 300));
 	if (d.structured_output && typeof d.structured_output === 'object') return d.structured_output as T;

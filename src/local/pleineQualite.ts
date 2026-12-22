@@ -9,6 +9,7 @@ export interface EtatEnvoi {
 	etat: 'attente' | 'envoi' | 'fini' | 'erreur';
 	progres: number; // 0 à 1
 	taille: number;
+	message?: string;
 }
 
 const etats = new Map<string, EtatEnvoi>();
@@ -32,11 +33,21 @@ function envoyer(url: string, methode: string, corps?: Blob | string, progres?: 
 				if (jeton) xhr.setRequestHeader('authorization', `Bearer ${jeton}`);
 				if (typeof corps === 'string') xhr.setRequestHeader('content-type', 'application/json');
 				if (progres) xhr.upload.onprogress = (e) => progres(e.loaded);
-				xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve(xhr.responseText) : reject(Object.assign(new Error(`Erreur ${xhr.status}`), { statut: xhr.status })));
+				xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve(xhr.responseText) : reject(Object.assign(new Error(messageServeur(xhr.responseText) ?? `Erreur ${xhr.status}`), { statut: xhr.status })));
 				xhr.onerror = () => reject(Object.assign(new Error('réseau'), { statut: 0 }));
 				xhr.send(corps ?? null);
 			})
 	);
+}
+
+/** Message en français renvoyé par le serveur (stockage plein, par exemple). */
+function messageServeur(texte: string): string | null {
+	try {
+		const e = (JSON.parse(texte) as { erreur?: unknown }).erreur;
+		return typeof e === 'string' ? e : null;
+	} catch {
+		return null;
+	}
 }
 
 async function avecEssais<T>(f: () => Promise<T>): Promise<T> {
@@ -59,7 +70,7 @@ async function envoyerUn(rush: Rush, fichier: File) {
 		publier();
 	};
 	maj(0);
-	const { upload_id } = JSON.parse(await avecEssais(() => envoyer(`${base}/debut`, 'POST')));
+	const { upload_id } = JSON.parse(await avecEssais(() => envoyer(`${base}/debut?taille=${fichier.size}`, 'POST')));
 	const parts: { partNumber: number; etag: string }[] = [];
 	const n = Math.max(1, Math.ceil(fichier.size / MORCEAU));
 	for (let i = 0; i < n; i++) {
@@ -88,8 +99,9 @@ export function envoyerPleineQualite(rushes: Rush[]): Promise<void> {
 			if (etats.get(r.id)?.etat === 'fini') continue;
 			try {
 				await envoyerUn(r, originaux.get(r.id)!);
-			} catch {
-				etats.set(r.id, { etat: 'erreur', progres: 0, taille: originaux.get(r.id)?.size ?? 0 });
+			} catch (e) {
+				const statut = (e as { statut?: number }).statut;
+				etats.set(r.id, { etat: 'erreur', progres: 0, taille: originaux.get(r.id)?.size ?? 0, message: statut === 413 ? (e as Error).message : undefined });
 				publier();
 			}
 		}

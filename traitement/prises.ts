@@ -9,6 +9,7 @@ import type { AnalyseRush, FicheRush } from '../src/montage/analyse';
 import type { InfoRush } from '../src/montage/auto';
 import type { Brief } from '../src/montage/brief';
 import { trierRushes } from '../src/montage/derushage';
+import { decouperLots } from '../src/montage/longues';
 import { appliquerChoix, motsNumerotes, signauxPrise, type ReponsePrises } from '../src/montage/prises';
 import { dureeVoix, typeFinal } from '../src/montage/tri';
 import { bandeFilm } from './analyser';
@@ -55,13 +56,27 @@ export interface SourceRush {
 	portrait: boolean;
 }
 
-export async function choisirPrises(
+/** Toutes les vidéos courtes, par lots de 24 au plus (les images de 100 vidéos ne tiennent pas dans une demande). */
+export async function choisirPrises(sources: SourceRush[], rushes: InfoRush[], analyses: Record<string, AnalyseRush>, brief: Brief, dossier: string, journal: (m: string) => void = console.log, etape: (fait: number, total: number) => void = () => undefined): Promise<Record<string, FicheRush> | null> {
+	const lots = decouperLots(trierRushes(rushes));
+	const out: Record<string, FicheRush> = {};
+	for (const [i, lot] of lots.entries()) {
+		etape(i, lots.length);
+		const ids = new Set(lot.map((r) => r.id));
+		const f = await choisirLot(sources.filter((s) => ids.has(s.id)), lot, analyses, brief, dossier, journal);
+		// La scène « S1 » d'un lot n'est pas celle du lot suivant.
+		for (const [id, x] of Object.entries(f ?? {})) out[id] = lots.length > 1 && x.scene ? { ...x, scene: `${i + 1}-${x.scene}` } : x;
+	}
+	return Object.keys(out).length ? out : null;
+}
+
+async function choisirLot(
 	sources: SourceRush[],
 	rushes: InfoRush[],
 	analyses: Record<string, AnalyseRush>,
 	brief: Brief,
 	dossier: string,
-	journal: (m: string) => void = console.log
+	journal: (m: string) => void
 ): Promise<Record<string, FicheRush> | null> {
 	if (!abonnementClaude() || !rushes.length) return null;
 	const tries = trierRushes(rushes);
@@ -125,7 +140,7 @@ ${brief.texte || '(pas de texte)'}
 ${blocs.join('\n\n')}`;
 	try {
 		const rep = await claudeJsonRepli<ReponsePrises & { reflexion?: string }>({
-			modeles: ['sonnet', 'opus', 'sonnet'],
+			modeles: ['opus', 'sonnet', 'opus'],
 			systeme: 'Tu es le monteur vidéo de Nicolas. Tu réponds uniquement en JSON, en français.',
 			prompt,
 			schema: SCHEMA,

@@ -7,6 +7,7 @@ import { affinerPassage } from './affiner';
 import { qualiteA, type AnalyseRush } from './analyse';
 import type { InfoRush } from './auto';
 import { longueurPlan, type Brief } from './brief';
+import { estLongue } from './longues';
 import { fusionner } from './plan';
 import { typeFinal, voixDe, zoneUtile } from './tri';
 
@@ -32,6 +33,8 @@ export interface PassageCandidat {
 	voixSansTexte?: boolean;
 	/** Plan d'un rush classé « ambiance » : son coupé, musique. */
 	ambiance?: boolean;
+	/** Longue prise : plusieurs passages de cette vidéo peuvent être montés. */
+	multi?: boolean;
 }
 
 /** Phrases « hors texte » : on se prépare, on recommence, on rate. */
@@ -97,9 +100,23 @@ export function derusher(rushes: InfoRush[], analyses: Record<string, AnalyseRus
 		// Prise ratée, inutilisable, ou écartée au choix des prises : rien de ce rush n'entre dans le montage.
 		if (type === 'ratee' || type === 'exclu') return;
 		if (a?.fiche?.choisie === false) return;
+		// Longue prise (vlog) : les bons moments notés par Claude, chacun est un passage.
+		const multi = estLongue(duree) || undefined;
+		const extraits = multi ? (a?.fiche?.extraits ?? []).filter((x) => type !== 'ambiance' || x.type === 'ambiance') : [];
+		if (extraits.length) {
+			const mots = (a?.phrases ?? []).flatMap((p) => (p.mots.length ? p.mots : [{ debut: p.debut, fin: p.fin, texte: p.texte }]));
+			for (const x of extraits) {
+				const base = { id: `C${++n}`, rush_id: r.id, rush: nom, entree: arrondi(x.debut), sortie: arrondi(Math.min(duree, x.fin)), duree: arrondi(Math.min(duree, x.fin) - x.debut), multi };
+				const description = [x.sujet, decrire(a, x.debut, x.fin)].filter(Boolean).join(' — ');
+				const texte = mots.filter((m) => m.debut >= x.debut - 0.05 && m.fin <= x.fin + 0.05).map((m) => m.texte.trim()).join(' ');
+				if (x.type === 'parole') sortie.push({ ...base, type: 'parole', texte: texte || '(voix non comprise par la transcription)', description, score: arrondi(0.5 + x.note / 20), voixSansTexte: !texte || undefined });
+				else sortie.push({ ...base, type: 'image', description, score: arrondi(x.note / 10), ambiance: true });
+			}
+			return;
+		}
 		const [utileD, utileF] = zoneUtile(a, duree);
 		// Prise parlée déjà choisie et découpée aux mots : un seul passage, exactement cette découpe.
-		if (type === 'parole' && a?.fiche?.choisie === true && utileF - utileD >= 0.5) {
+		if (type === 'parole' && !multi && a?.fiche?.choisie === true && utileF - utileD >= 0.5) {
 			const texte = (a.phrases ?? []).flatMap((p) => (p.mots.length ? p.mots : [{ debut: p.debut, fin: p.fin, texte: p.texte }])).filter((m) => m.debut >= utileD - 0.05 && m.fin <= utileF + 0.05).map((m) => m.texte.trim()).join(' ');
 			sortie.push({ id: `C${++n}`, rush_id: r.id, rush: nom, entree: arrondi(utileD), sortie: arrondi(utileF), duree: arrondi(utileF - utileD), type: 'parole', texte: texte || '(voix non comprise par la transcription)', description: decrire(a, utileD, utileF), score: arrondi(0.5 + (a.fiche.note ?? 5) / 20), voixSansTexte: !texte || undefined });
 			return;
@@ -199,7 +216,7 @@ export function derusher(rushes: InfoRush[], analyses: Record<string, AnalyseRus
 			}
 		}
 		local.sort((x, y) => x.entree - y.entree);
-		for (const c of local) sortie.push({ id: `C${++n}`, ...c });
+		for (const c of local) sortie.push({ id: `C${++n}`, ...c, multi });
 	});
 	return regrouperPrises(sortie);
 }
@@ -210,7 +227,7 @@ export function derusher(rushes: InfoRush[], analyses: Record<string, AnalyseRus
  * Une vidéo dont toutes les phrases sont d'autres prises est une prise abandonnée : ses plans aussi.
  */
 export function regrouperPrises(cands: PassageCandidat[]): PassageCandidat[] {
-	const parole = cands.filter((c) => c.type === 'parole' && !c.voixSansTexte && c.texte);
+	const parole = cands.filter((c) => c.type === 'parole' && !c.multi && !c.voixSansTexte && c.texte);
 	const parent = new Map<string, string>(parole.map((c) => [c.id, c.id]));
 	const racine = (x: string): string => (parent.get(x) === x ? x : racine(parent.get(x)!));
 	for (let i = 0; i < parole.length; i++)
@@ -248,8 +265,35 @@ export const TEXTES_ALERTES: Record<Alerte, string> = {
 	prise_interrompue: 'PRISE INTERROMPUE (phrase ratée) : ne pas monter'
 };
 
-/** Texte du dérushage donné à l'IA : par rush, chaque passage avec sa durée et son contenu. */
-export function texteDerushage(candidats: PassageCandidat[], rushes: InfoRush[], analyses: Record<string, AnalyseRush>, maxCar = 90000): string {
+/**
+ * Texte du dérushage donné à l'IA : par rush, chaque passage avec sa durée et son contenu.
+ * Trop long (gros vlog) : on raccourcit les textes, puis on retire les passages les plus faibles ;
+ * la fin du voyage n'est jamais coupée en silence.
+ */
+export function texteDerushage(candidats: PassageCandidat[], rushes: InfoRush[], analyses: Record<string, AnalyseRush>, maxCar = 240000): string {
+	let texte = '';
+	for (const coupe of [Infinity, 400, 200, 120, 70]) {
+		texte = ecrireDerushage(candidats, rushes, analyses, coupe);
+		if (texte.length <= maxCar) return texte;
+	}
+	// Le meilleur passage de chaque vidéo d'abord, puis le deuxième… : toutes les étapes du voyage restent.
+	const rang = new Map<PassageCandidat, number>();
+	const vus = new Map<string, number>();
+	for (const c of [...candidats].sort((x, y) => Number(Boolean(x.alerte)) - Number(Boolean(y.alerte)) || y.score - x.score)) {
+		rang.set(c, (c.alerte ? 1000 : 0) + (vus.get(c.rush) ?? 0));
+		vus.set(c.rush, (vus.get(c.rush) ?? 0) + 1);
+	}
+	const etale = new Map(candidats.map((c, i) => [c, (i * 0.618034) % 1])); // à égalité : répartis sur tout le film
+	const classes = [...candidats].sort((x, y) => rang.get(x)! - rang.get(y)! || y.score - x.score || etale.get(x)! - etale.get(y)!);
+	for (let garde = 0.8; garde > 0.05 && texte.length > maxCar; garde *= 0.8) {
+		const pris = new Set(classes.slice(0, Math.ceil(classes.length * garde)));
+		texte = ecrireDerushage(candidats.filter((c) => pris.has(c)), rushes, analyses, 70);
+	}
+	return texte;
+}
+
+function ecrireDerushage(candidats: PassageCandidat[], rushes: InfoRush[], analyses: Record<string, AnalyseRush>, coupe: number): string {
+	const court = (t: string | undefined) => (t && t.length > coupe ? `${t.slice(0, coupe * 0.6).trim()} […] ${t.slice(-coupe * 0.4).trim()}` : (t ?? ''));
 	const parRush = new Map<string, PassageCandidat[]>();
 	for (const c of candidats) parRush.set(c.rush, [...(parRush.get(c.rush) ?? []), c]);
 	const blocs: string[] = [];
@@ -261,17 +305,17 @@ export function texteDerushage(candidats: PassageCandidat[], rushes: InfoRush[],
 		const f = a?.fiche;
 		const type = r.type ?? typeFinal(a, null, r.son);
 		const nomType = type === 'parole' ? 'PAROLE' : type === 'ambiance' ? 'AMBIANCE' : 'ÉCARTÉ';
-		const entete = `### ${nom} — ${nomType} — « ${r.nom} » — ${r.duree.toFixed(1)} s${r.date ? ` — filmé le ${r.date.slice(0, 16).replace('T', ' ')}` : ''}${r.son ? '' : ' — sans son'}${f?.qui_parle && type === 'parole' ? `\nQui parle : ${f.qui_parle}` : ''}${f?.resume || a?.resume ? `\n${f?.resume || a?.resume}` : ''}${f?.note ? ` (note ${f.note}/10)` : ''}`;
+		const entete = `### ${nom} — ${nomType} — « ${r.nom} » — ${r.duree.toFixed(1)} s${r.date ? ` — filmé le ${r.date.slice(0, 16).replace('T', ' ')}` : ''}${r.son ? '' : ' — sans son'}${f?.qui_parle && type === 'parole' ? `\nQui parle : ${f.qui_parle}` : ''}${f?.resume || a?.resume ? `\n${court(f?.resume || a?.resume)}` : ''}${f?.note ? ` (note ${f.note}/10)` : ''}`;
 		const lignes = l.map((c) => {
 			const base =
 				c.type === 'parole'
-					? `${c.id} [PAROLE, ${c.duree.toFixed(1)} s, son gardé] « ${c.texte} »${c.description ? ` — image : ${c.description}` : ''}`
-					: `${c.id} [${c.ambiance ? 'AMBIANCE' : 'image'}, ${c.duree.toFixed(1)} s, son coupé + musique] ${c.description || 'plan sans description'} — qualité ${Math.round(c.score * 10)}/10`;
+					? `${c.id} [PAROLE, ${c.duree.toFixed(1)} s, son gardé] « ${court(c.texte)} »${c.description ? ` — image : ${court(c.description)}` : ''}`
+					: `${c.id} [${c.ambiance ? 'AMBIANCE' : 'image'}, ${c.duree.toFixed(1)} s, son coupé + musique] ${court(c.description) || 'plan sans description'} — qualité ${Math.round(c.score * 10)}/10`;
 			return `${base}${c.groupe ? ` — prise ${c.groupe}${c.meilleure === c.id ? ' ★ MEILLEURE PRISE' : ''}` : ''}${c.alerte ? ` — ⚠ ${TEXTES_ALERTES[c.alerte]}${c.alerte === 'autre_prise' && c.meilleure ? ` (garde plutôt ${c.meilleure})` : ''}` : ''}`;
 		});
-		blocs.push([entete, ...(lignes.length ? lignes : ['(aucun passage exploitable)'])].join('\n'));
+		if (lignes.length) blocs.push([entete, ...lignes].join('\n'));
 	});
-	return blocs.join('\n\n').slice(0, maxCar);
+	return blocs.join('\n\n');
 }
 
 export const dureeCandidats = (ids: string[], candidats: PassageCandidat[]) =>
@@ -345,8 +389,9 @@ export function passagesDepuisChoix(choix: ChoixIA[], candidats: PassageCandidat
 		if (!c || vus.has(c.id) || c.alerte) continue;
 		// Jamais deux fois le même moment d'une vidéo (ni en plan principal, ni en plan de coupe).
 		if (out.some((p) => chevauche(p, c) || p.broll.some((b) => chevauche(b, c)))) continue;
-		// Une vidéo n'apparaît qu'une fois dans le montage (sinon le spectateur voit « deux fois le même plan »).
-		if (out.some((p) => p.rush_id === c.rush_id || p.broll.some((b) => b.rush_id === c.rush_id))) continue;
+		// Une vidéo n'apparaît qu'une fois dans le montage (sinon le spectateur voit « deux fois le même plan »),
+		// sauf une longue prise, qui donne plusieurs passages différents.
+		if (!c.multi && out.some((p) => p.rush_id === c.rush_id || p.broll.some((b) => b.rush_id === c.rush_id))) continue;
 		vus.add(c.id);
 		let entree = c.entree;
 		let sortie = c.sortie;
@@ -357,7 +402,7 @@ export function passagesDepuisChoix(choix: ChoixIA[], candidats: PassageCandidat
 		}
 		const broll = (ch.broll ?? [])
 			.map((b) => ({ b, cand: chercher(b.c, candidats) }))
-			.filter((x) => x.cand && x.cand.type === 'image' && !x.cand.alerte && x.cand.rush_id !== c.rush_id && !out.some((p) => p.rush_id === x.cand!.rush_id || p.broll.some((b) => b.rush_id === x.cand!.rush_id)))
+			.filter((x) => x.cand && x.cand.type === 'image' && !x.cand.alerte && (x.cand.multi ? !chevauche(x.cand, c) && !out.some((p) => chevauche(p, x.cand!) || p.broll.some((b) => chevauche(b, x.cand!))) : x.cand.rush_id !== c.rush_id && !out.some((p) => p.rush_id === x.cand!.rush_id || p.broll.some((b) => b.rush_id === x.cand!.rush_id))))
 			.map((x) => ({ rush_id: x.cand!.rush_id, entree: x.cand!.entree, sortie: x.cand!.sortie, debut_relatif: Math.max(0, Number(x.b.debut_relatif) || 0), style: x.b.style === 'carte' ? ('carte' as const) : ('plein' as const) }));
 		out.push({ rush_id: c.rush_id, entree, sortie, candidat: c, choix: ch, broll });
 	}
@@ -377,7 +422,7 @@ export function ajusterDuree(passages: PassageChoisi[], candidats: PassageCandid
 	const utilises = new Set(liste.map((p) => p.candidat.id));
 	if (dureePassages(liste) < cible * 0.85) {
 		const reste = candidats
-			.filter((c) => !utilises.has(c.id) && !c.alerte && !(c.groupe && liste.some((x) => x.candidat.groupe === c.groupe)) && !liste.some((x) => x.rush_id === c.rush_id || x.broll.some((b) => b.rush_id === c.rush_id)))
+			.filter((c) => !utilises.has(c.id) && !c.alerte && !(c.groupe && liste.some((x) => x.candidat.groupe === c.groupe)) && !liste.some((x) => (c.multi ? chevauche(x, c) || x.broll.some((b) => chevauche(b, c)) : x.rush_id === c.rush_id || x.broll.some((b) => b.rush_id === c.rush_id))))
 			.sort((a, b) => b.score + (garderParole && b.type === 'parole' ? 0.3 : 0) - (a.score + (garderParole && a.type === 'parole' ? 0.3 : 0)));
 		for (const c of reste) {
 			if (dureePassages(liste) >= cible * 0.95) break;
@@ -406,7 +451,7 @@ export function planAutomatique(candidats: PassageCandidat[], cible: number, gar
 	for (const c of priorite) {
 		if (total >= cible) break;
 		if (total + c.duree > cible * 1.15 && total > cible * 0.6) continue;
-		if (bons.some((x) => choisis.has(x.id) && x.rush_id === c.rush_id)) continue; // une vidéo, une fois
+		if (!c.multi && bons.some((x) => choisis.has(x.id) && x.rush_id === c.rush_id)) continue; // une vidéo, une fois
 		choisis.add(c.id);
 		total += c.duree;
 	}

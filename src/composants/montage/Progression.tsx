@@ -11,19 +11,19 @@ export interface Generation {
 }
 
 const ETAPES_MONTAGE = [
-	{ cle: 'file', nom: 'Démarrage de la machine' },
-	{ cle: 'analyse', nom: 'Analyse des images (une seule fois par vidéo)' },
-	{ cle: 'transcription', nom: 'Transcription de la parole' },
-	{ cle: 'choix', nom: 'Choix des meilleurs passages' },
-	{ cle: 'construction', nom: 'Construction du montage' }
+	{ cle: 'file', nom: 'Démarrage' },
+	{ cle: 'ecoute', nom: 'Écoute de tout ce qui est dit' },
+	{ cle: 'regard', nom: 'L’IA regarde tes vidéos' },
+	{ cle: 'choix', nom: 'Choix des meilleurs moments' },
+	{ cle: 'construction', nom: 'Montage, sous-titres et musique' }
 ];
 
-function indexEtape(etape: string | null): number {
+export function indexEtape(etape: string | null): number {
 	const e = (etape ?? '').toLowerCase();
-	if (e.includes('construction')) return 4;
-	if (e.includes('choisit') || e.includes('choix') || e.includes('modifie') || e.includes('traduction')) return 3;
-	if (e.includes('transcription')) return 2;
-	if (e.includes('analyse')) return 1;
+	if (e.includes('construction') || e.includes('logos')) return 4;
+	if (/choi|compare|monte les|modifie|traduction/.test(e)) return 3;
+	if (e.includes('regarde')) return 2;
+	if (/écoute|qui parle|relit|vidéos/.test(e)) return 1;
 	return 0;
 }
 
@@ -39,7 +39,7 @@ export default function Progression({ g, onFermer }: { g: Generation; onFermer?:
 				<div className="mx-auto mb-4 size-14 animate-spin rounded-full border-4 border-surface-2 border-t-accent" />
 				<h2 className="text-2xl font-bold">{titre}</h2>
 				<p className="mt-2 text-doux">
-					{g.statut === 'attente' ? 'La machine GitHub démarre (environ 1 minute)…' : g.etape ? `${g.etape.charAt(0).toUpperCase()}${g.etape.slice(1)}…` : 'En cours…'}
+					{g.statut === 'attente' ? 'Démarrage (environ 1 minute)…' : g.etape ? `${g.etape.charAt(0).toUpperCase()}${g.etape.slice(1)}…` : 'En cours…'}
 				</p>
 			</div>
 			<div className="h-2 overflow-hidden rounded-full bg-surface-2">
@@ -56,7 +56,7 @@ export default function Progression({ g, onFermer }: { g: Generation; onFermer?:
 				))}
 			</ol>
 			<p className="text-center text-sm text-doux">
-				Tu peux fermer l’app : le travail continue sur GitHub. {depuis > 60 ? `(${Math.floor(depuis / 60)} min écoulée${depuis >= 120 ? 's' : ''})` : ''}
+				Tu peux fermer l’app et revenir plus tard : le travail continue tout seul. L’analyse d’une vidéo n’est faite qu’une fois. {depuis > 60 ? `(${Math.floor(depuis / 60)} min écoulée${depuis >= 120 ? 's' : ''})` : ''}
 			</p>
 			{onFermer && (
 				<button className="bouton-secondaire w-full" onClick={onFermer}>

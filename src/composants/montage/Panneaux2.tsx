@@ -10,6 +10,7 @@ import { retrouverOriginaux } from '../../local/poignees';
 import { associer, type SegmentDemande } from '../../local/segments';
 import { abonnerPleineQualite, envoyerPleineQualite, etatsPleineQualite, pleineQualiteFaite } from '../../local/pleineQualite';
 import { navigateurGereExport, utiliseHDR } from '../../local/exportLocal';
+import { EXPORT_SERVEUR_MAX, MESSAGE_STOCKAGE, total } from '../../local/stockage';
 import { exporterLocalAuto } from '../../local/exportLocalAuto';
 import type { Montage } from '../../montage/schema';
 import { versSrt } from '../../montage/srt';
@@ -50,8 +51,8 @@ export function PanneauBibliotheque({ ctx }: { ctx: Contexte }) {
 								<button className="rounded-lg bg-ligne px-2 py-1.5 text-xs font-semibold" onClick={() => { modifier((m) => insererRush(m, info, ctx.temps, () => nid('c')), { plans: true }); ctx.message('Plan ajouté.'); }}>
 									Ajouter ici
 								</button>
-								<button className="rounded-lg bg-ligne px-2 py-1.5 text-xs" onClick={() => { modifier((m) => ajouterSuperposition(m, info, ctx.temps, () => nid('s'))); ctx.message('Superposition ajoutée (piste bleue).'); }}>
-									En superposition
+								<button className="rounded-lg bg-ligne px-2 py-1.5 text-xs" onClick={() => { modifier((m) => ajouterSuperposition(m, info, ctx.temps, () => nid('s'))); ctx.message('Ajouté par-dessus la vidéo (piste bleue).'); }}>
+									Par-dessus la vidéo
 								</button>
 							</div>
 						</div>
@@ -210,6 +211,8 @@ interface ExportInfo {
 	cree_le: string;
 }
 
+const MESSAGE_LOURD = 'Ce film est trop lourd pour être fabriqué sur le serveur. Exporte-le depuis un ordinateur avec Chrome ou Edge, en laissant l’app ouverte.';
+
 export function PanneauExport({ projetId, montageId, montage, rushes, audios, onSauver, onRetirerRushes }: { projetId: string; montageId: string; montage: Montage; rushes: Record<string, Rush>; audios: Record<string, string>; onSauver: () => Promise<void>; onRetirerRushes: () => void }) {
 	const [qualite, setQualite] = useState<'720p' | '1080p' | '4k'>('4k');
 	const envois = useSyncExternalStore(abonnerPleineQualite, etatsPleineQualite);
@@ -293,7 +296,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 				clearInterval(suivi);
 			}
 			const e = etatsPleineQualite();
-			if (aEnvoyer.some((r) => e[r.id]?.etat !== 'fini' && !r.original_envoye)) throw new Error('L’envoi d’une vidéo a échoué (connexion ?). Réessaie l’export.');
+			if (aEnvoyer.some((r) => e[r.id]?.etat !== 'fini' && !r.original_envoye)) throw new Error(aEnvoyer.some((r) => e[r.id]?.message) ? MESSAGE_STOCKAGE : 'L’envoi d’une vidéo a échoué (connexion ?). Réessaie l’export.');
 			setEtape('Lancement du rendu');
 			await appel(`/exports/${exportId}/lancer`, { method: 'POST' });
 			setEtape(null);
@@ -303,9 +306,12 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		}
 	}
 
+	const tropGrosPourServeur = () => total(utilisesIds.map((id) => rushes[id]).filter((r) => r && r.source === 'local' && !r.original_envoye && !estPhotoRush(r)).map((r) => r.taille)) > EXPORT_SERVEUR_MAX;
+
 	async function exporter() {
 		setErreur(null);
 		try {
+			if (tropGrosPourServeur()) throw new Error(MESSAGE_LOURD);
 			if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission().catch(() => undefined);
 			if (langue !== montage.sous_titres.langue) modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, langue } }));
 			setEtape('Enregistrement du montage');
@@ -379,6 +385,8 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		}
 		setErreur(null);
 		setFiniLocal(null);
+		// La langue choisie ici doit être celle de CETTE vidéo (l'éditeur, lui, se met à jour après coup).
+		const aExporter: Montage = { ...montage, sous_titres: { ...montage.sous_titres, langue } };
 		if (langue !== montage.sous_titres.langue) modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, langue } }));
 		setEtape('Préparation de l’export');
 		await onSauver();
@@ -392,10 +400,21 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		// serveur, qui convertit proprement le HDR en SDR. On prévient, puis le bouton enchaîne sur le cloud.
 		// Les photos ne sont pas concernées (image fixe, pas de HDR vidéo).
 		const idsLocaux = rushUtiles.filter((r) => r.source === 'local' && !estPhotoRush(r)).map((r) => r.id);
+		const tropGros = tropGrosPourServeur();
+		let note = '';
 		if (await utiliseHDR(acces, idsLocaux).catch(() => false)) {
+			if (tropGros) note = ' Tes vidéos sont en HDR et trop lourdes pour le serveur : les couleurs peuvent être un peu plus pâles que l’original.';
+			else {
 			setEtape(null);
 			setFiniLocal('Vidéo HDR : je l’exporte via le serveur pour garder les bonnes couleurs (un peu plus long).');
 			return false; // false = à faire via le cloud
+			}
+		}
+		if (debruitage && tropGros) note += ' Le bruit de fond n’a pas été réduit : ce film est trop lourd pour le serveur.';
+		else if (debruitage) {
+			setEtape(null);
+			setFiniLocal('Le bruit de fond se réduit sur le serveur : ta vidéo y est fabriquée (un peu plus long).');
+			return false;
 		}
 		const nomFichier = `${(montage.titre || 'montage').replace(/[^\p{L}0-9 _-]/gu, '').trim() || 'montage'}.mp4`;
 		// Écriture directe sur le disque quand le navigateur le permet (gros vlogs), sinon téléchargement.
@@ -419,16 +438,16 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		// met l'app en pause et l'export s'interrompt (« il charge puis ça disparaît »).
 		const libererEcran = garderEcranAllume();
 		try {
-			const blob = await exporterLocalAuto(montage, acces, { qualite, fps: Number(fps), handle, onProgress: (p, et) => { setProgres(p); setEtape(et === 'fini' ? 'Finalisation' : `Fabrication de la vidéo (${Math.round(p * 100)} %)`); } });
+			const blob = await exporterLocalAuto(aExporter, acces, { qualite, fps: Number(fps), handle, onProgress: (p, et) => { setProgres(p); setEtape(et === 'fini' ? 'Finalisation' : `Fabrication de la vidéo (${Math.round(p * 100)} %)`); } });
 			if (handle && !blob) {
-				setFiniLocal('Vidéo enregistrée sur ton ordinateur. ✓');
+				setFiniLocal(`Vidéo enregistrée sur ton ordinateur. ✓${note}`);
 			} else if (blob) {
 				const a = document.createElement('a');
 				a.href = URL.createObjectURL(blob);
 				a.download = nomFichier;
 				a.click();
 				setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-				setFiniLocal('Vidéo téléchargée. ✓');
+				setFiniLocal(`Vidéo téléchargée. ✓${note}`);
 			}
 		} finally {
 			libererEcran();
@@ -480,8 +499,9 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 				// L'export sur l'ordinateur a échoué : on garde le détail et on tente le cloud.
 				setEtape(null);
 				setProgres(0);
-				setErreur(`${messageExport(e)} J’essaie maintenant via le serveur (un peu plus long).`);
+				setErreur(tropGrosPourServeur() ? `${messageExport(e)} Relance l’export en laissant l’app ouverte : ce film est trop lourd pour le serveur.` : `${messageExport(e)} J’essaie maintenant via le serveur (un peu plus long).`);
 				setDetailExport(detailDe(e));
+				if (tropGrosPourServeur()) return;
 			}
 		}
 		await exporter();
@@ -537,7 +557,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 					<Puces valeurs={langues} valeur={langue} noms={LANGUES} onChange={setLangue} />
 				</div>
 			)}
-			<Interrupteur libelle="Réduire le bruit de fond et le vent" valeur={debruitage} onChange={setDebruitage} />
+			<Interrupteur libelle="Réduire le bruit de fond et le vent (fabriqué sur le serveur, plus long)" valeur={debruitage} onChange={setDebruitage} />
 			<Interrupteur libelle="Sous-titres incrustés dans la vidéo" valeur={montage.sous_titres.actif} onChange={(actif) => modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, actif } }))} />
 			{(montage.sous_titres.pistes[langue]?.length ?? 0) > 0 && (
 				<button className="bouton-secondaire w-full" onClick={telechargerSrt}>

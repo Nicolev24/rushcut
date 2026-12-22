@@ -62,6 +62,31 @@ export function ajouterSuperposition(m: Montage, rush: { id: string; duree: numb
 	return { ...m, superpositions: [...m.superpositions, { id: nid(), rush_id: rush.id, debut: Math.max(0, t), entree, sortie, vitesse: 1, volume: 0, cadrage: { x: 0.5, y: 0.5, zoom: 1 }, style: 'plein' }] };
 }
 
+/** Une photo plein écran devient une carte posée sur la vidéo qui suit (ou qui précède si c'est la fin). */
+export function incrusterPhoto(m: Montage, clipId: string, nid: Id): { montage: Montage; id: string } | null {
+	const i = m.clips.findIndex((c) => c.id === clipId);
+	if (i < 0 || m.clips.length < 2 || m.superpositions.length >= 200) return null;
+	const c = m.clips[i];
+	const apres = supprimerClip(m, clipId);
+	const total = dureeTotale(apres);
+	const duree = Math.min(c.sortie - c.entree, Math.max(0.5, total - 0.2));
+	const debut = Math.max(0, Math.min((placer(m.clips)[i]?.debut ?? 0) + 0.5, total - duree - 0.1));
+	const id = nid();
+	return { montage: { ...apres, superpositions: [...apres.superpositions, { id, rush_id: c.rush_id, debut, entree: 0, sortie: duree, vitesse: 1, volume: 0, cadrage: c.cadrage, style: 'carte' }] }, id };
+}
+
+/** L'inverse : la photo incrustée redevient un plan plein écran, à l'endroit où elle apparaissait. */
+export function photoPleinEcran(m: Montage, id: string, nid: Id): { montage: Montage; id: string } | null {
+	const s = m.superpositions.find((x) => x.id === id);
+	if (!s) return null;
+	const nouveau = nid();
+	const places = placer(m.clips);
+	const i = places.findIndex((p) => p.debut >= s.debut - 0.6);
+	const clip: Clip = { id: nouveau, rush_id: s.rush_id, entree: 0, sortie: s.sortie - s.entree, vitesse: 1, volume: 0, effets: [], cadrage: s.cadrage, fond: 'remplir', gel: false, accents: [] };
+	const k = i < 0 ? m.clips.length : Math.max(1, i);
+	return { montage: { ...m, superpositions: m.superpositions.filter((x) => x.id !== id), clips: [...m.clips.slice(0, k), clip, ...m.clips.slice(k)] }, id: nouveau };
+}
+
 export function ajouterTexte(m: Montage, t: number, nid: Id, modele: Partial<Texte> = {}): { montage: Montage; id: string } {
 	const id = nid();
 	const texte: Texte = {

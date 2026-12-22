@@ -3,6 +3,7 @@
 // l'originale n'est pas sur l'appareil) et on lit la taille ; l'originale reste sur l'ordinateur et
 // sert à l'export en pleine qualité (comme les vidéos). Aucun son, aucune durée réelle.
 import type { Metadonnees } from '../api';
+import { datePhoto } from './exif';
 
 /** Durée par défaut d'une photo à l'écran, et durée maximale réglable dans l'éditeur. */
 export const DUREE_PHOTO = 4;
@@ -59,6 +60,7 @@ export async function preparerPhoto(fichier: File): Promise<ResultatPhoto> {
 		const hauteur = bitmap.height;
 		// Image moyenne (1600 px) : sert de miniature dans la liste et d'aperçu si l'originale n'est pas là.
 		const miniature = await reduire(bitmap, 1600, 0.85);
+		const prise = datePhoto(await fichier.slice(0, 256 * 1024).arrayBuffer());
 		const metadonnees: Metadonnees = {
 			duree: DUREE_PHOTO,
 			largeur,
@@ -69,7 +71,7 @@ export async function preparerPhoto(fichier: File): Promise<ResultatPhoto> {
 			codec: null,
 			hdr: null,
 			dolby_vision: false,
-			date_prise: fichier.lastModified ? new Date(fichier.lastModified).toISOString() : null,
+			date_prise: prise ?? (fichier.lastModified ? new Date(fichier.lastModified).toISOString() : null),
 			gps: null,
 			appareil: null,
 			son: false,

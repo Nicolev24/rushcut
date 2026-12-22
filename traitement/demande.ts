@@ -53,16 +53,30 @@ export const SCHEMA_PLAN = {
 };
 
 
-export function demandePlan(nomProjet: string, musiquesDispo: InfoMusique[], rushes: InfoRush[], analyses: Record<string, AnalyseRush>, brief: Brief, images: InfoImage[] = []): { candidats: PassageCandidat[]; cible: number; mini: number; maxi: number; prompt: string } | null {
-	const candidats = derusher(rushes, analyses, brief);
+/** Chapitre d'un long film : sa part des passages et de la durée. */
+export interface Partie {
+	numero: number;
+	total: number;
+	candidats: PassageCandidat[];
+	cible: number;
+}
+
+export function demandePlan(nomProjet: string, musiquesDispo: InfoMusique[], rushes: InfoRush[], analyses: Record<string, AnalyseRush>, brief: Brief, images: InfoImage[] = [], partie?: Partie): { candidats: PassageCandidat[]; cible: number; mini: number; maxi: number; prompt: string } | null {
+	const candidats = partie?.candidats ?? derusher(rushes, analyses, brief);
 	if (!candidats.length) return null;
 	const total = candidats.filter((c) => !c.alerte).reduce((s, c) => s + c.duree, 0);
-	const cible = Math.max(5, Math.min(brief.duree_cible, total));
+	const cible = Math.max(5, Math.min(partie?.cible ?? brief.duree_cible, total));
 	const mini = Math.round(cible * 0.85);
 	const maxi = Math.round(cible * 1.15);
 	const musiques = musiquesDispo.map((m) => `- ${m.id} : « ${m.nom} », ${Math.round(m.duree)} s, ${m.bpm ? `${Math.round(m.bpm)} BPM, ` : ''}énergie ${m.energie !== null ? Math.round(m.energie * 10) + '/10' : '?'}, ambiances : ${m.ambiances.join(', ') || '—'}`).join('\n');
 	const L = brief.rythme === 'dynamique' ? '1 à 3 s' : brief.rythme === 'calme' ? '4 à 9 s' : '2 à 6 s';
-	const prompt = `## Le brief de Nicolas
+	const chapitre = partie
+		? `## Un long film, monté par chapitres
+Tu montes le CHAPITRE ${partie.numero} sur ${partie.total}. ${partie.numero === 1 ? 'C’est l’ouverture du film : commence par une accroche.' : 'Le film a déjà commencé : pas de nouvelle introduction ni de titre du film.'} ${partie.numero === partie.total ? 'C’est la fin du film : termine sur une vraie conclusion.' : 'Le film continue après : ne conclus pas.'} Varie le rythme (moments forts, respirations) et retire ce qui se répète.
+
+`
+		: '';
+	const prompt = `${chapitre}## Le brief de Nicolas
 ${brief.texte || '(pas de texte : fais au mieux avec les rushes)'}
 Titre souhaité : ${brief.titre || nomProjet}
 DURÉE DU MONTAGE : entre ${mini} et ${maxi} secondes (visée : ${Math.round(cible)} s). Le dérushage contient ${Math.round(total)} s de bons passages.
@@ -78,7 +92,7 @@ ${images.filter(estLogo).map((i) => `- ${i.id} : « ${i.nom} »`).join('\n') || 
 
 ## Dérushage (passages, dans l'ordre de tournage)
 ${texteDerushage(candidats, rushes, analyses)}
-
+${candidats.some((c) => c.multi) ? '\nLes longues vidéos donnent PLUSIEURS passages : tu peux en prendre autant que nécessaire dans la même vidéo.\n' : ''}
 Les prises ont DÉJÀ été choisies et découpées (une seule prise par scène, les ratées et les doublons sont retirés) : n'en cherche pas d'autres. Assemble-les comme un monteur : d'abord le fil des prises [PAROLE] dans l'ordre logique, puis les plans [AMBIANCE] en plans de coupe (broll) ou en courtes respirations, puis les accents, les mots-clés et, seulement si c'est pertinent, un logo. Donne les passages dans l'ordre du montage, par leur numéro. Vérifie que la somme des durées des passages (sans compter les broll, posés par-dessus) est entre ${mini} et ${maxi} s.`;
 	return { candidats, cible, mini, maxi, prompt };
 }
@@ -129,10 +143,10 @@ export interface ReponsePlan {
 export async function obtenirPlan(prompt: string, journal: (m: string) => void = console.log): Promise<ReponsePlan> {
 	const avecManuel = `## Ton manuel de travail\n${MANUEL_MONTEUR}\n\n${prompt}`;
 	const tentatives: { modele: 'sonnet' | 'opus' | 'haiku'; schema: object | null }[] = [
-		{ modele: 'sonnet', schema: schemaLeger() },
-		{ modele: 'sonnet', schema: null },
 		{ modele: 'opus', schema: schemaLeger() },
 		{ modele: 'opus', schema: null },
+		{ modele: 'sonnet', schema: schemaLeger() },
+		{ modele: 'sonnet', schema: null },
 		{ modele: 'sonnet', schema: schemaLeger() },
 		{ modele: 'haiku', schema: null }
 	];

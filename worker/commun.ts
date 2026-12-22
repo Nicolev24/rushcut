@@ -1,4 +1,5 @@
 // Éléments partagés par toutes les routes du serveur.
+import { MESSAGE_STOCKAGE, placeRestante } from '../src/local/stockage';
 import { maintenant } from './outils';
 
 export interface Env {
@@ -30,6 +31,18 @@ export const json = (donnees: unknown, statut = 200) =>
 		headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
 	});
 
+
+/** Refuse un gros envoi qui ferait dépasser le stockage gratuit (au-delà, Cloudflare le facturerait). */
+export async function exigerPlace(env: Env, nouveau: number): Promise<void> {
+	let occupe = 0;
+	let curseur: string | undefined;
+	do {
+		const l = await env.FICHIERS.list({ cursor: curseur, limit: 1000 });
+		for (const o of l.objects) occupe += o.size;
+		curseur = l.truncated ? l.cursor : undefined;
+	} while (curseur);
+	if (!placeRestante(occupe, nouveau)) throw new ErreurHttp(413, MESSAGE_STOCKAGE);
+}
 
 let secretMedia: string | null = null;
 export async function secretDesLiens(env: Env): Promise<string> {

@@ -148,7 +148,7 @@ describe('montage automatique', () => {
 		const r = construireMontage({ rushes: [], analyses: {}, brief: Brief.parse({}), musiques: [], titreProjet: 'x' });
 		expect(r.montage.clips).toEqual([]);
 	});
-	it('les photos sont posées en plans plein écran, sans son, fixes, après les vidéos', () => {
+	it('les photos sont posées en plans plein écran, sans son, fixes, à leur date', () => {
 		const avecPhotos: InfoRush[] = [
 			...rushes,
 			{ id: 'p1', nom: 'IMG_9001.JPG', duree: 4, date: '2026-10-12T10:00:00Z', orientation: 'paysage', son: false, photo: true },
@@ -167,9 +167,10 @@ describe('montage automatique', () => {
 		// Photo verticale dans un montage 16:9 : entière sur fond flou ; photo paysage : remplit.
 		expect(r.montage.clips.find((c) => c.rush_id === 'p1')!.fond).toBe('remplir');
 		expect(r.montage.clips.find((c) => c.rush_id === 'p2')!.fond).toBe('flou');
-		// Les photos arrivent après les plans vidéo, dans l'ordre chronologique.
+		// Chaque photo arrive après les vidéos filmées avant elle, et avant celles filmées ensuite.
 		const ordre = r.montage.clips.map((c) => c.rush_id);
-		expect(ordre.indexOf('p1')).toBeGreaterThan(ordre.lastIndexOf('r3'));
+		const dates = r.montage.clips.map((c) => Date.parse(avecPhotos.find((x) => x.id === c.rush_id)!.date!));
+		expect(dates).toEqual([...dates].sort((a, b) => a - b));
 		expect(ordre.indexOf('p1')).toBeLessThan(ordre.indexOf('p2'));
 		expect(r.resume).toContain('2 photos');
 		expect(valider(r.montage).ok).toBe(true);

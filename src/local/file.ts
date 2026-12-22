@@ -142,7 +142,7 @@ async function envoyerFichier(rushId: string, nom: string, blob: Blob, progres?:
 		await avecEssais(() => envoyer(base, 'PUT', blob, (o) => progres?.(o / blob.size)));
 		return;
 	}
-	const { upload_id } = await appel<{ upload_id: string }>(`/rushes/${rushId}/fichiers/${nom}/debut`, { method: 'POST' });
+	const { upload_id } = await appel<{ upload_id: string }>(`/rushes/${rushId}/fichiers/${nom}/debut?taille=${blob.size}`, { method: 'POST' });
 	const parts: { partNumber: number; etag: string }[] = [];
 	const n = Math.ceil(blob.size / MORCEAU);
 	for (let i = 0; i < n; i++) {
@@ -228,6 +228,8 @@ async function preparerUnePhoto(p: Preparation) {
 // Petite copie vidéo pour revoir le montage sur un autre appareil ou après avoir fermé l'app.
 // Facultative : sur cet appareil, l'éditeur lit directement la vidéo d'origine.
 
+/** Très gros fichier (une heure de GoPro) : la copie prendrait des heures pour rien, l'original suffit ici. */
+const PROXY_MAX = 12e9;
 const aProxifier: { rushId: string; fichier: File; projetId: string }[] = [];
 let apercuEnCours: { nom: string; progression: number } | null = null;
 let restants = 0;
@@ -239,6 +241,7 @@ async function fabriquerApercus() {
 	while (aProxifier.length) {
 		if (liste.some((x) => x.etat === 'attente')) return; // les imports passent d'abord
 		const t = aProxifier.shift()!;
+		if (t.fichier.size > PROXY_MAX) continue;
 		restants = aProxifier.length;
 		apercuEnCours = { nom: t.fichier.name, progression: 0 };
 		publier();

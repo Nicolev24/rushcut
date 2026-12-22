@@ -19,6 +19,7 @@ import { Montage as SchemaMontage, type Montage } from '../montage/schema';
 import { aller } from '../navigation';
 import { abonnerPreparations, associerOriginaux, lienOriginal, listePreparations } from '../local/file';
 import { envoyerPleineQualite } from '../local/pleineQualite';
+import { ENVOI_AUTO_MAX, total } from '../local/stockage';
 
 interface Reponse {
 	versions: VersionResume[];
@@ -103,7 +104,7 @@ export default function PageMontage({ id }: { id: string }) {
 					.then((x) => setImages(x.images))
 					.catch(() => undefined);
 				const g = m.generation;
-				const recent = g && Date.now() - Date.parse(g.maj_le) < 45 * 60 * 1000;
+				const recent = g && Date.now() - Date.parse(g.maj_le) < 90 * 60 * 1000;
 				setGeneration(g && recent && g.type !== 'analyse' && (g.statut === 'attente' || g.statut === 'en_cours') ? g : null);
 				const cible = ouvrirId ?? m.courant?.id;
 				if (cible && cible !== m.courant?.id) {
@@ -264,7 +265,10 @@ export default function PageMontage({ id }: { id: string }) {
 	const utilises = montage ? [...new Set([...montage.clips, ...montage.superpositions].map((c) => c.rush_id))].sort().join(',') : '';
 	useEffect(() => {
 		if (!utilises) return;
-		void envoyerPleineQualite(utilises.split(',').map((id) => parId[id]).filter(Boolean));
+		// Seulement pour les petites vidéos : un vlog en 4K remplirait le stockage gratuit pour rien, puisqu'il
+		// se fabrique sur l'appareil.
+		const liste = utilises.split(',').map((id) => parId[id]).filter(Boolean);
+		if (total(liste.map((r) => r.taille)) <= ENVOI_AUTO_MAX) void envoyerPleineQualite(liste);
 	}, [utilises, parId, versionOriginaux]);
 	const choixOriginaux = useRef<HTMLInputElement>(null);
 	const audios = useMemo(() => Object.fromEntries([...musiques.map((m) => [m.id, m.url]), ...sons.map((v) => [v.id, v.url]), ...images.map((i) => [i.id, i.url])]), [musiques, sons, images]);
@@ -335,6 +339,7 @@ export default function PageMontage({ id }: { id: string }) {
 							initial={donnees.brief}
 							titreProjet={projet.nom}
 							nbMusiques={musiques.length}
+							dureeRushes={prets.reduce((t, r) => t + (r.metadonnees?.duree ?? 0), 0)}
 							attente={attente}
 							onAnnuler={montage ? () => setEcranBrief(false) : undefined}
 							onGenerer={(brief) => void lancer({ type: 'montage', brief })}
@@ -362,6 +367,8 @@ export default function PageMontage({ id }: { id: string }) {
 	const versionCourante = donnees.versions.find((v) => v.id === montageId);
 	const superpositionSel = selection?.type === 'superposition' ? montage.superpositions.find((s) => s.id === selection.id) : undefined;
 
+	const photoSel = Boolean(superpositionSel && parId[superpositionSel.rush_id] && estPhotoRush(parId[superpositionSel.rush_id]));
+
 	// Contenu du panneau ouvert (affiché en feuille sur téléphone / iPad vertical, en colonne sur iPad horizontal).
 	const contenuPanneau = panneau && (
 		<>
@@ -380,10 +387,24 @@ export default function PageMontage({ id }: { id: string }) {
 				(superpositionSel ? (
 					<div className="space-y-3">
 						<p className="text-sm text-doux">Ce plan s’affiche par-dessus la vidéo principale (la voix continue). Glisse-le dans la timeline pour le déplacer.</p>
+						<div className="flex gap-2">
+							{(['carte', 'plein'] as const).map((style) => (
+								<button key={style} className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-semibold ${superpositionSel.style === style ? 'bg-accent text-white' : 'bg-surface-2'}`} onClick={() => modifier((m) => ({ ...m, superpositions: m.superpositions.map((s) => (s.id === superpositionSel.id ? { ...s, style } : s)) }))}>
+									{style === 'carte' ? 'En petit (carte)' : 'Tout l’écran'}
+								</button>
+							))}
+						</div>
+						{photoSel ? (
+							<label className="block space-y-1">
+								<span className="text-sm text-doux">Durée à l’écran : {(superpositionSel.sortie - superpositionSel.entree).toFixed(1)} s</span>
+								<input type="range" min={1} max={20} step={0.5} value={superpositionSel.sortie - superpositionSel.entree} className="w-full accent-[var(--color-accent)]" onChange={(e) => modifier((m) => ({ ...m, superpositions: m.superpositions.map((s) => (s.id === superpositionSel.id ? { ...s, sortie: s.entree + Number(e.target.value) } : s)) }), { fusion: `sd-${superpositionSel.id}` })} />
+							</label>
+						) : (
 						<label className="block space-y-1">
 							<span className="text-sm text-doux">Volume de son propre son : {Math.round(superpositionSel.volume * 100)} %</span>
 							<input type="range" min={0} max={1.5} step={0.05} value={superpositionSel.volume} className="w-full accent-[var(--color-accent)]" onChange={(e) => modifier((m) => ({ ...m, superpositions: m.superpositions.map((s) => (s.id === superpositionSel.id ? { ...s, volume: Number(e.target.value) } : s)) }), { fusion: `sv-${superpositionSel.id}` })} />
 						</label>
+						)}
 					</div>
 				) : (
 					<p className="text-sm text-doux">Touche une superposition (piste bleue).</p>
@@ -477,9 +498,9 @@ export default function PageMontage({ id }: { id: string }) {
 				)}
 				{absents.length > 0 && (
 					<>
-						<input ref={choixOriginaux} type="file" accept="video/*,.mov,.mp4,.m4v" multiple className="hidden" onChange={(e) => { const n = associerOriginaux(Array.from(e.target.files ?? []), rushes); message(n ? `${n} vidéo(s) retrouvée(s).` : 'Aucune vidéo correspondante dans ta sélection.'); e.target.value = ''; }} />
+						<input ref={choixOriginaux} type="file" accept="video/*,.mov,.mp4,.m4v,image/*,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple className="hidden" onChange={(e) => { const n = associerOriginaux(Array.from(e.target.files ?? []), rushes); message(n ? `${n} fichier${n > 1 ? 's' : ''} retrouvé${n > 1 ? 's' : ''}.` : 'Aucun fichier de ce projet dans ta sélection.'); e.target.value = ''; }} />
 						<button className="w-full truncate rounded-xl bg-alerte/10 px-3 py-2 text-left text-sm text-alerte" onClick={() => choixOriginaux.current?.click()}>
-							{absents.length} vidéo{absents.length > 1 ? 's' : ''} pas sur cet appareil : touche ici pour les rechoisir et les voir
+							{absents.length} fichier{absents.length > 1 ? 's' : ''} à retrouver sur cet appareil : touche ici pour le{absents.length > 1 ? 's' : ''} rechoisir
 						</button>
 					</>
 				)}
@@ -523,7 +544,7 @@ export default function PageMontage({ id }: { id: string }) {
 				/>
 			</div>
 
-			<BarreOutils montage={montage} selection={selection} temps={temps} panneau={panneau} ouvrir={setPanneau} message={message} />
+			<BarreOutils montage={montage} selection={selection} temps={temps} panneau={panneau} ouvrir={setPanneau} message={message} estPhoto={(r) => Boolean(parId[r] && estPhotoRush(parId[r]))} />
 
 			{/* Feuille de réglages (téléphone, iPad vertical) : par-dessus la timeline, l'aperçu reste visible */}
 			{!paysage && panneau && (

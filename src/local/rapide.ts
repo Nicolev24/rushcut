@@ -17,6 +17,7 @@ import {
 	getFirstEncodableAudioCodec
 } from 'mediabunny';
 import type { Metadonnees } from '../api';
+import { nombreImages } from '../montage/longues';
 import { cadenceStandard, lireGps, texteBrut } from './analyse';
 import { VideoIllisible } from './preparer';
 
@@ -30,18 +31,21 @@ export interface ResultatRapide {
 
 const L = 384;
 const H = 216;
-const MAX_IMAGES = 36;
+const COURT = 36;
+/** Bande de vignettes : une image plus large que 16 000 points est refusée par Safari. */
+const MAX_VIGNETTES = 90;
 
 function versJpeg(canvas: HTMLCanvasElement, qualite = 0.72): Promise<Blob> {
 	return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('image impossible'))), 'image/jpeg', qualite));
 }
 
-/** Instants visés (au plus 36, au moins toutes les 2,5 s). */
+/** Instants visés : 36 au plus pour une courte vidéo, un toutes les 4 s (360 au plus) pour une longue. */
 export function instantsVises(duree: number): number[] {
 	if (duree <= 0) return [0];
-	const pas = Math.max(2.5, duree / MAX_IMAGES);
+	const max = nombreImages(duree, COURT);
+	const pas = Math.max(2.5, duree / max);
 	const out: number[] = [];
-	for (let t = Math.min(0.5, duree / 2); t < duree - 0.1 && out.length < MAX_IMAGES; t += pas) out.push(t);
+	for (let t = Math.min(0.5, duree / 2); t < duree - 0.1 && out.length < max; t += pas) out.push(t);
 	return out.length ? out : [duree / 2];
 }
 
@@ -81,6 +85,16 @@ export function distance(a: number[], b: number[]): number {
 	return d / 2;
 }
 
+function nouvellePlanche(): HTMLCanvasElement {
+	const p = document.createElement('canvas');
+	p.width = L * 3;
+	p.height = H * 3;
+	const ctx = p.getContext('2d')!;
+	ctx.fillStyle = '#000';
+	ctx.fillRect(0, 0, p.width, p.height);
+	return p;
+}
+
 export async function preparerRapide(fichier: File, progres: (etape: 'lecture' | 'images' | 'son', p: number) => void): Promise<ResultatRapide> {
 	progres('lecture', 0);
 	const input = new Input({ source: new BlobSource(fichier), formats: ALL_FORMATS });
@@ -114,7 +128,9 @@ export async function preparerRapide(fichier: File, progres: (etape: 'lecture' |
 	}
 	const instants = [...temps].sort((a, b) => a - b);
 	const sink = new CanvasSink(video, { width: L, height: H, fit: 'contain', poolSize: 2 });
-	const planches: HTMLCanvasElement[] = [];
+	// Une seule planche en mémoire à la fois : elle devient un fichier léger dès qu'elle est pleine.
+	const blobsPlanches: Blob[] = [];
+	let planche: HTMLCanvasElement | null = null;
 	const mesures: { t: number; luminosite: number; nettete: number; mouvement: number; son_db: number }[] = [];
 	const laps: number[] = [];
 	const plans: number[] = [];
@@ -125,7 +141,9 @@ export async function preparerRapide(fichier: File, progres: (etape: 'lecture' |
 	const pctx = petit.getContext('2d', { willReadFrequently: true })!;
 	const lV = Math.max(2, Math.round((90 * largeur) / hauteur));
 	const bande = document.createElement('canvas');
-	bande.width = lV * instants.length;
+	const saut = Math.ceil(instants.length / MAX_VIGNETTES);
+	const nbVignettes = Math.ceil(instants.length / saut);
+	bande.width = lV * nbVignettes;
 	bande.height = 90;
 	const bctx = bande.getContext('2d')!;
 	let miniature: HTMLCanvasElement | null = null;
@@ -133,17 +151,8 @@ export async function preparerRapide(fichier: File, progres: (etape: 'lecture' |
 	for await (const c of sink.canvasesAtTimestamps(instants)) {
 		const t = instants[i];
 		if (c) {
-			const n = Math.floor(i / 9);
-			if (!planches[n]) {
-				const p = document.createElement('canvas');
-				p.width = L * 3;
-				p.height = H * 3;
-				const ctx = p.getContext('2d')!;
-				ctx.fillStyle = '#000';
-				ctx.fillRect(0, 0, p.width, p.height);
-				planches[n] = p;
-			}
-			const ctx = planches[n].getContext('2d')!;
+			planche ??= nouvellePlanche();
+			const ctx = planche.getContext('2d')!;
 			const x = (i % 9) % 3;
 			const y = Math.floor((i % 9) / 3);
 			ctx.drawImage(c.canvas, x * L, y * H, L, H);
@@ -159,7 +168,7 @@ export async function preparerRapide(fichier: File, progres: (etape: 'lecture' |
 			const ratio = largeur / hauteur;
 			const cw = Math.min(sw, sh * ratio);
 			const ch = cw / ratio;
-			bctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, i * lV, 0, lV, 90);
+			if (i % saut === 0) bctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, (i / saut) * lV, 0, lV, 90);
 			pctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, 96, 54);
 			const m = mesurerImage(pctx.getImageData(0, 0, 96, 54).data, 96, 54);
 			laps.push(m.lap);
@@ -174,6 +183,10 @@ export async function preparerRapide(fichier: File, progres: (etape: 'lecture' |
 			}
 		}
 		i++;
+		if (i % 9 === 0 || i === instants.length) {
+			blobsPlanches.push(await versJpeg(planche ?? nouvellePlanche(), 0.7));
+			planche = null;
+		}
 		progres('images', i / instants.length);
 	}
 	// Netteté relative au rush : seuls les plans bien plus flous que les autres sont signalés.
@@ -205,12 +218,11 @@ export async function preparerRapide(fichier: File, progres: (etape: 'lecture' |
 		}
 	}
 
-	const blobsPlanches = await Promise.all(planches.map((p) => versJpeg(p, 0.7)));
 	const fichiers = ['miniature.jpg', 'vignettes.jpg', ...blobsPlanches.map((_, k) => `planche${k + 1}.jpg`), ...(audio ? ['audio.m4a'] : [])];
 	return {
 		audio,
 		planches: blobsPlanches,
-		miniature: await versJpeg(miniature ?? planches[0], 0.8),
+		miniature: await versJpeg(miniature ?? nouvellePlanche(), 0.8),
 		vignettes: await versJpeg(bande, 0.7),
 		metadonnees: {
 			duree,
@@ -226,7 +238,7 @@ export async function preparerRapide(fichier: File, progres: (etape: 'lecture' |
 			gps: lireGps(texteBrut(raw, ['com.apple.quicktime.location.ISO6709', '©xyz', 'location'])),
 			appareil: texteBrut(raw, ['com.apple.quicktime.model', '©mod', 'model', 'Make']) ?? (/^G[HXL]\d{6}\./i.test(fichier.name) ? 'GoPro' : null),
 			son: Boolean(audioPiste),
-			intervalle_vignettes: instants.length ? duree / instants.length : 1,
+			intervalle_vignettes: nbVignettes ? duree / nbVignettes : 1,
 			cles: instants.map((t) => Math.round(t * 100) / 100),
 			mesures,
 			plans,

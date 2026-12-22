@@ -17,7 +17,7 @@ import {
 	verifierSignature,
 	type RevendicationsGithub
 } from './outils';
-import { ErreurHttp, json, lancerWorkflow, secretDesLiens, type Env } from './commun';
+import { ErreurHttp, json, lancerWorkflow, secretDesLiens, type Env, exigerPlace } from './commun';
 import { routesAppPhase2, routesTraitementPhase2 } from './phase2';
 
 interface Rush {
@@ -55,7 +55,7 @@ const FICHIERS_LOCAUX: Record<string, string> = {
 	// Vidéo d'origine en pleine qualité (envoyée en arrière-plan pour un export rapide)
 	'original.mov': 'video/quicktime',
 	'original.mp4': 'video/mp4',
-	...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`planche${i + 1}.jpg`, 'image/jpeg']))
+	...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`planche${i + 1}.jpg`, 'image/jpeg']))
 };
 const MAX_ENVOI_DIRECT = 95 * 1024 * 1024;
 
@@ -305,6 +305,7 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 			.first<Rush>();
 		if (existant) return json({ rush: await rushPublic(env, existant), repris: true });
 
+		await exigerPlace(env, taille);
 		const id = nouvelId();
 		const cle = `${dossierRush(projet.id, id)}original.${extension(nom)}`;
 		const envoi = await env.FICHIERS.createMultipartUpload(cle, {
@@ -369,6 +370,8 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 			return json({ ok: true });
 		}
 		if (suite === '/debut' && m === 'POST') {
+			// Taille annoncée par l'app ; à défaut, celle du fichier d'origine connue de la fiche.
+			await exigerPlace(env, Number(url.searchParams.get('taille')) || (nomFichier.startsWith('original') ? r.taille : 0));
 			const envoi = await env.FICHIERS.createMultipartUpload(cle, { httpMetadata: { contentType: type } });
 			return json({ upload_id: envoi.uploadId });
 		}
@@ -417,7 +420,7 @@ async function routesApp(req: Request, env: Env, url: URL, ctx: ExecutionContext
 			cle_proxy: presents.has('proxy.mp4') ? `${dossier}proxy.mp4` : null,
 			cle_miniature: `${dossier}miniature.jpg`,
 			cle_vignettes: `${dossier}vignettes.jpg`,
-			metadonnees: metadonnees ? JSON.stringify({ ...metadonnees, fichiers: [...presents] }).slice(0, 60000) : null
+			metadonnees: metadonnees ? JSON.stringify({ ...metadonnees, fichiers: [...presents] }).slice(0, 200000) : null
 		});
 		await env.DB.prepare('update projets set maj_le = ? where id = ?').bind(maintenant(), r.projet_id).run();
 		return json({ rush: await rushPublic(env, await lireRush(env, r.id)) });

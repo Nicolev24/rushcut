@@ -30,16 +30,18 @@ function Puces<T extends string>({ valeurs, valeur, noms, onChange }: { valeurs:
 function dureeTexte(s: number) {
 	if (s < 60) return `${s} s`;
 	const m = Math.floor(s / 60);
+	if (m >= 60) return m % 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m / 60} h`;
 	const r = s % 60;
 	return r ? `${m} min ${String(r).padStart(2, '0')}` : `${m} min`;
 }
 
-const PAS_DUREE = [10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900];
+const PAS_DUREE = [10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1200, 1800, 2700, 3600, 5400];
 
 export default function FormulaireBrief({
 	initial,
 	titreProjet,
 	nbMusiques,
+	dureeRushes = 0,
 	onGenerer,
 	onAnnuler,
 	attente
@@ -47,6 +49,8 @@ export default function FormulaireBrief({
 	initial: Partial<Brief> | null;
 	titreProjet: string;
 	nbMusiques: number;
+	/** Durée totale des vidéos prêtes (secondes). */
+	dureeRushes?: number;
 	onGenerer: (b: Brief) => void;
 	onAnnuler?: () => void;
 	attente?: boolean;
@@ -76,7 +80,7 @@ export default function FormulaireBrief({
 	return (
 		<div className="space-y-6">
 			<section>
-				<h3 className="mb-3 text-sm font-semibold text-doux uppercase">Modèle</h3>
+				<h3 className="mb-3 text-sm font-semibold text-doux uppercase">Quel genre de vidéo ?</h3>
 				<div className="flex gap-3 overflow-x-auto pb-1">
 					{modeles.map((m) => (
 						<button
@@ -119,7 +123,11 @@ export default function FormulaireBrief({
 					value={indexDuree}
 					onChange={(e) => maj({ duree_cible: PAS_DUREE[Number(e.target.value)] })}
 					className="w-full accent-[var(--color-accent)]"
+					aria-label="Durée visée"
 				/>
+				{dureeRushes > 0 && dureeRushes < brief.duree_cible && (
+					<p className="text-sm text-alerte">Tes vidéos durent {dureeTexte(Math.round(dureeRushes))} en tout : le montage sera plus court que la durée visée.</p>
+				)}
 			</section>
 
 			<section className="space-y-2">
@@ -130,11 +138,6 @@ export default function FormulaireBrief({
 			<section className="space-y-2">
 				<h3 className="text-sm font-semibold text-doux uppercase">Rythme</h3>
 				<Puces valeurs={RYTHMES} valeur={brief.rythme} noms={NOMS_RYTHMES} onChange={(rythme) => maj({ rythme })} />
-			</section>
-
-			<section className="space-y-2">
-				<h3 className="text-sm font-semibold text-doux uppercase">Ambiance</h3>
-				<Puces valeurs={AMBIANCES} valeur={brief.ambiance} noms={NOMS_AMBIANCES} onChange={(ambiance) => maj({ ambiance })} />
 			</section>
 
 			<section className="space-y-3 rounded-2xl bg-surface-2 p-4">
@@ -152,6 +155,26 @@ export default function FormulaireBrief({
 					<span className="font-medium">Sous-titres</span>
 					<input type="checkbox" className="size-6 accent-[var(--color-accent)]" checked={brief.sous_titres} onChange={(e) => maj({ sous_titres: e.target.checked })} />
 				</label>
+			</section>
+
+			<button type="button" className="text-sm font-semibold text-doux underline" onClick={() => setPlus((x) => !x)}>
+				{plus ? 'Moins de réglages' : 'Plus de réglages (ambiance, ordre, couleurs…)'}
+			</button>
+			{plus && (
+				<section className="space-y-4">
+					<section className="space-y-2">
+						<h3 className="text-sm font-semibold text-doux uppercase">Ambiance</h3>
+						<Puces valeurs={AMBIANCES} valeur={brief.ambiance} noms={NOMS_AMBIANCES} onChange={(ambiance) => maj({ ambiance })} />
+					</section>
+					<div className="space-y-2">
+						<h3 className="text-sm font-semibold text-doux uppercase">Look (couleurs)</h3>
+						<Puces valeurs={LOOKS} valeur={brief.look} noms={NOMS_LOOKS} onChange={(look) => maj({ look })} />
+					</div>
+					<div className="space-y-2">
+						<h3 className="text-sm font-semibold text-doux uppercase">Images par seconde</h3>
+						<Puces valeurs={['24', '25', '30', '60'] as const} valeur={String(brief.fps) as '30'} noms={{}} onChange={(v) => maj({ fps: Number(v) as 30 })} />
+					</div>
+					<div className="space-y-3 rounded-2xl bg-surface-2 p-4">
 				<label className="flex items-center justify-between gap-3">
 					<span className="font-medium">Titres de lieux</span>
 					<input type="checkbox" className="size-6 accent-[var(--color-accent)]" checked={brief.titres_lieux} onChange={(e) => maj({ titres_lieux: e.target.checked })} />
@@ -160,20 +183,6 @@ export default function FormulaireBrief({
 					<span className="font-medium">Ordre chronologique</span>
 					<input type="checkbox" className="size-6 accent-[var(--color-accent)]" checked={brief.chronologique} onChange={(e) => maj({ chronologique: e.target.checked })} />
 				</label>
-			</section>
-
-			<button type="button" className="text-sm font-semibold text-doux underline" onClick={() => setPlus((x) => !x)}>
-				{plus ? 'Moins de réglages' : 'Plus de réglages'}
-			</button>
-			{plus && (
-				<section className="space-y-4">
-					<div className="space-y-2">
-						<h3 className="text-sm font-semibold text-doux uppercase">Look (couleurs)</h3>
-						<Puces valeurs={LOOKS} valeur={brief.look} noms={NOMS_LOOKS} onChange={(look) => maj({ look })} />
-					</div>
-					<div className="space-y-2">
-						<h3 className="text-sm font-semibold text-doux uppercase">Images par seconde</h3>
-						<Puces valeurs={['24', '25', '30', '60'] as const} valeur={String(brief.fps) as '30'} noms={{}} onChange={(v) => maj({ fps: Number(v) as 30 })} />
 					</div>
 					<label className="flex items-center justify-between gap-3 rounded-2xl bg-surface-2 p-4">
 						<span className="font-medium">Garder les passages où je parle</span>

@@ -235,6 +235,14 @@ function choisirMusique(musiques: InfoMusique[], brief: Brief, avecAmbiance = fa
 	return { choix, alternatives: classees.filter((m) => m.id !== choix.id).slice(0, 3) };
 }
 
+/** Moments de parole du montage ; sur un très long film, les plus proches sont réunis (2000 au plus). */
+function zonesDeParole(parole: [number, number][]): [number, number][] {
+	let ecart = 0.4;
+	let z = fusionner(parole, ecart);
+	while (z.length > 2000) z = fusionner(parole, (ecart *= 1.6));
+	return z;
+}
+
 const normaliserMot = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 function lignesSousTitres(
@@ -306,6 +314,40 @@ function formaterDuree(s: number): string {
 	const m = Math.floor(s / 60);
 	const r = Math.round(s % 60);
 	return m ? `${m} min ${String(r).padStart(2, '0')}` : `${r} s`;
+}
+
+/**
+ * Musique jusqu'à la fin du film : quand un morceau se termine, le suivant prend le relais en fondu
+ * (même ambiance d'abord), et on recommence la liste si besoin. 20 morceaux au plus.
+ */
+export function enchainerMusiques(liste: InfoMusique[], total: number, volume: number): Montage['musiques'] {
+	const out: Montage['musiques'] = [];
+	const FONDU = 2.5;
+	let t = 0;
+	for (let i = 0; i < 20 && total - t > 0.5; i++) {
+		const m = liste[i % liste.length];
+		const longueur = m.duree || total;
+		const dernier = t + longueur >= total;
+		out.push({ id: nid('m'), musique_id: m.id, debut: Math.round(t * 100) / 100, entree: 0, duree: Math.min(longueur, total - t), volume, fondu_entree: i ? FONDU : 0.8, fondu_sortie: dernier ? Math.min(3, total / 4) : FONDU, ducking: true, niveau_ducking: 0.25 });
+		if (dernier || longueur <= FONDU * 2) break;
+		t += longueur - FONDU;
+	}
+	return out;
+}
+
+/**
+ * Où poser une photo : après le dernier plan filmé avant elle, si le film suit l'ordre du temps.
+ * Jamais en tête du film, ni entre deux plans de la même vidéo (la phrase serait coupée).
+ */
+export function placePhoto(photo: InfoRush, ordre: InfoRush[]): number {
+	const quand = (r: InfoRush) => (r.date ? Date.parse(r.date) : NaN);
+	const t = quand(photo);
+	const dates = ordre.map(quand);
+	if (Number.isNaN(t) || dates.some((d, i) => Number.isNaN(d) || (i > 0 && d < dates[i - 1]))) return ordre.length;
+	let i = dates.filter((d) => d <= t).length;
+	if (i === 0) i = 1;
+	while (i < ordre.length && ordre[i].id === ordre[i - 1].id) i++;
+	return Math.min(i, ordre.length);
 }
 
 export function construireMontage(e: Entrees): Resultat {
@@ -425,10 +467,12 @@ export function construireMontage(e: Entrees): Resultat {
 		t += sortie - entree - (transition ? Math.min(transition.duree, 0.4 * (sortie - entree)) : 0);
 	});
 
-	// Photos : un plan plein écran par photo, à la suite du montage (dans l'ordre chronologique),
-	// sans son, fixes (pas de mouvement), que Nicolas peut ensuite déplacer ou retirer dans l'éditeur.
+	// Photos : un plan plein écran par photo, sans son, fixe, posé au moment où elle a été prise (ou à la
+	// fin si on ne sait pas), que Nicolas peut ensuite déplacer, incruster ou retirer dans l'éditeur.
 	for (const ph of photos) {
-		clips.push({
+		const i = placePhoto(ph, clips.map((_, k) => passages[k].rush));
+		passages.splice(i, 0, { rush: ph, entree: 0, sortie: DUREE_PHOTO_CLIP, score: 1, parole: false });
+		clips.splice(i, 0, {
 			id: nid('c'),
 			rush_id: ph.id,
 			entree: 0,
@@ -516,9 +560,7 @@ export function construireMontage(e: Entrees): Resultat {
 	const motsCles = e.plan?.mots_cles ?? [];
 	const lignes = lignesSousTitres(places, e.analyses, 'reels', motsCles);
 
-	const musiques = musiqueChoisie && dureeTotale > 1
-		? [{ id: nid('m'), musique_id: musiqueChoisie.id, debut: 0, entree: 0, duree: Math.min(dureeTotale, musiqueChoisie.duree || dureeTotale), volume: parole.length ? 0.4 : 0.7, fondu_entree: 0.8, fondu_sortie: Math.min(3, dureeTotale / 4), ducking: true, niveau_ducking: 0.25 }]
-		: [];
+	const musiques = musiqueChoisie && dureeTotale > 1 ? enchainerMusiques([musiqueChoisie, ...alternatives], dureeTotale, parole.length ? 0.4 : 0.7) : [];
 
 	// Garde-fous : jamais de texte trop long ni de ligne vide ou à l'envers (le montage serait refusé).
 	for (const t of textes) t.texte = t.texte.slice(0, 300) || ' ';
@@ -530,9 +572,9 @@ export function construireMontage(e: Entrees): Resultat {
 		titre: (titre || 'Mon montage').slice(0, 120),
 		format: brief.format,
 		fps: brief.fps,
-		clips,
-		superpositions,
-		textes,
+		clips: clips.slice(0, 800),
+		superpositions: superpositions.slice(0, 200),
+		textes: textes.slice(0, 200),
 		sous_titres: {
 			actif: brief.sous_titres && lignesPropres.length > 0,
 			langue,
@@ -544,8 +586,8 @@ export function construireMontage(e: Entrees): Resultat {
 		musiques,
 		images,
 		look: { preset: e.plan?.look ?? brief.look },
-		parole: fusionner(parole, 0.4),
-		beats: beatsMusique.filter((b) => b <= dureeTotale)
+		parole: zonesDeParole(parole),
+		beats: beatsMusique.filter((b) => b <= Math.min(dureeTotale, musiqueChoisie?.duree || dureeTotale)).slice(0, 5000)
 	});
 	// Garde-fous : parole toujours audible, textes jamais sur les sous-titres, effets avec retenue.
 	const montage = Montage.parse(gardeFous(montageBrut, e.analyses, new Set(e.rushes.filter((r) => r.son).map((r) => r.id)), new Set(e.rushes.filter((r) => r.type === 'ambiance').map((r) => r.id))));
@@ -586,9 +628,9 @@ export function rafraichirParole(montage: Montage, analyses: Record<string, Anal
 	// Le monteur a corrigé ses sous-titres à la main : on ne les régénère JAMAIS depuis la
 	// transcription (sinon ses corrections seraient effacées à chaque coupe/rognage) ; on ne
 	// rafraîchit que les moments de parole (pour le ducking de la musique).
-	if (st.manuel) return Montage.parse({ ...montage, parole: fusionner(parole, 0.4) });
+	if (st.manuel) return Montage.parse({ ...montage, parole: zonesDeParole(parole) });
 	const origine = st.langue_origine || 'fr';
 	const lignes = lignesSousTitres(places, analyses, st.style.modele === 'reels' ? 'reels' : st.style.modele === 'karaoke' || st.style.modele === 'gros_centre' ? 'court' : 'long', st.mots_cles);
 	const pistes = plansChanges ? { [origine]: lignes } : { ...st.pistes, [origine]: lignes };
-	return Montage.parse({ ...montage, parole: fusionner(parole, 0.4), sous_titres: { ...st, pistes, langue: pistes[st.langue] ? st.langue : origine } });
+	return Montage.parse({ ...montage, parole: zonesDeParole(parole), sous_titres: { ...st, pistes, langue: pistes[st.langue] ? st.langue : origine } });
 }
