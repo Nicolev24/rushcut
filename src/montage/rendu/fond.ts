@@ -32,12 +32,12 @@ export function fondSansRecadrageAbusif(
 /**
  * Rayon du flou de fond, en pixels, adapté à la taille du cadre. Nicolas veut un flou TRÈS fort : on ne
  * doit plus distinguer l'image sur les côtés, juste des couleurs. Un flou en pixels fixes (40 px) paraît
- * faible sur une image 4K ; on le met donc proportionnel à la taille du cadre, avec un plancher et un
- * plafond (le plafond évite un rendu trop lent image par image).
+ * faible sur une image 4K ; on le met donc proportionnel à la taille du cadre : une vidéo 4K a exactement
+ * le même flou que l'aperçu.
  */
 export function rayonFlou(cadreL?: number, cadreH?: number): number {
 	const base = Math.min(cadreL || 0, cadreH || 0) || 1080;
-	return Math.round(Math.min(160, Math.max(60, base * 0.11)));
+	return Math.round(Math.min(240, Math.max(60, base * 0.11)));
 }
 
 /** Filtre CSS/canvas complet du fond flou (flou fort + assombrissement) pour un cadre donné. */

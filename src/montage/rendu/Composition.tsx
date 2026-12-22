@@ -7,6 +7,7 @@ import type { Clip, Effet, Encart, ImageEcran, LigneSousTitre, Montage, Superpos
 import { renduLook } from './looks';
 import { fondSansRecadrageAbusif, filtreFondFlou } from './fond';
 import { chargerPolices, famille } from './polices';
+import { TAILLES_TEXTE, ligneEnValeur, policeTexte, zoomAccent } from './regles';
 
 export interface Media {
 	url: string;
@@ -110,7 +111,8 @@ function Video({
 	cadrage,
 	apercu,
 	fond = 'remplir',
-	gel = false
+	gel = false,
+	cadre
 }: {
 	media: Media | undefined;
 	entree: number;
@@ -120,8 +122,11 @@ function Video({
 	apercu?: boolean;
 	fond?: 'remplir' | 'flou' | 'noir';
 	gel?: boolean;
+	/** Taille réelle à l'écran quand la vidéo n'occupe pas toute l'image (carte) : le flou s'y adapte. */
+	cadre?: [number, number];
 }) {
 	const { fps, width: cadreL, height: cadreH } = useVideoConfig();
+	const filtreFond = filtreFondFlou(...(cadre ?? [cadreL, cadreH]));
 	if (!media) return <AbsoluteFill style={{ background: '#111' }} />;
 	// Ne jamais zoomer-couper une source très verticale (ou horizontale) dans un cadre de forme différente.
 	fond = fondSansRecadrageAbusif(fond, media.largeur, media.hauteur, cadreL, cadreH);
@@ -143,7 +148,7 @@ function Video({
 			<>
 				{fond === 'flou' && (
 					<AbsoluteFill style={{ overflow: 'hidden' }}>
-						<AbsoluteFill style={{ filter: filtreFondFlou(cadreL, cadreH), transform: 'scale(1.3)' }}>
+						<AbsoluteFill style={{ filter: filtreFond, transform: 'scale(1.3)' }}>
 							<Img src={src} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
 						</AbsoluteFill>
 					</AbsoluteFill>
@@ -174,7 +179,7 @@ function Video({
 		<>
 			{fond === 'flou' && (
 				<AbsoluteFill style={{ overflow: 'hidden' }}>
-					<AbsoluteFill style={{ filter: filtreFondFlou(cadreL, cadreH), transform: 'scale(1.3)' }}>
+					<AbsoluteFill style={{ filter: filtreFond, transform: 'scale(1.3)' }}>
 						{lecture(0, { width: '100%', height: '100%', objectFit: 'cover' })}
 					</AbsoluteFill>
 				</AbsoluteFill>
@@ -220,16 +225,6 @@ function PlanVideo({ clip, dureeImages, transitionImages, medias, lookGeneral, a
 	);
 }
 
-/** Zoom d'accent (punch-in) : cadre resserré d'un coup, avec 2 images d'adoucissement. */
-export function zoomAccent(accents: Clip['accents'], t: number): number {
-	for (const a of accents) {
-		if (t < a.t || t > a.t + a.duree) continue;
-		const entree = Math.min(1, (t - a.t) / 0.06);
-		return 1 + (a.zoom - 1) * entree;
-	}
-	return 1;
-}
-
 /**
  * « Mise en avant » (règle : jamais d'incrustation posée sur un visage) : l'image du dessous est floutée
  * et assombrie, et ce qu'on montre arrive en grand au centre. La voix continue ; le regard va droit dessus.
@@ -263,7 +258,7 @@ function PlanSuperpose({ s, medias, look, apercu }: { s: Superposition; medias: 
 		return (
 			<MiseEnAvant frame={frame} fps={fps} duree={duree}>
 				<div style={{ width: largeur, height: hauteur, borderRadius: Math.min(width, height) * 0.03, overflow: 'hidden', position: 'relative', boxShadow: '0 24px 70px rgba(0,0,0,0.55)', filter: l.filtre }}>
-					<Video media={mediaDe(medias, s.id, s.rush_id)} entree={s.entree} vitesse={s.vitesse} volume={s.volume} cadrage={s.cadrage} apercu={apercu} />
+					<Video media={mediaDe(medias, s.id, s.rush_id)} entree={s.entree} vitesse={s.vitesse} volume={s.volume} cadrage={s.cadrage} apercu={apercu} cadre={[largeur, hauteur]} />
 				</div>
 			</MiseEnAvant>
 		);
@@ -309,9 +304,8 @@ function BlocTexte({ t, langue, largeur }: { t: Texte; langue: string; largeur: 
 	const texte = { ...t, texte: t.traductions[langue] || t.texte };
 	const a = animation(texte, frame, fps, Math.round(t.duree * fps));
 	const u = largeur / 1080; // unité relative à la largeur
-	const tailles: Record<Texte['style'], number> = { titre: 92, lieu: 44, date: 34, legende: 42, gros: 130, chapitre: 64 };
-	const police = famille(t.police ?? (t.style === 'titre' || t.style === 'gros' ? 'Montserrat' : t.style === 'chapitre' ? 'Playfair Display' : 'Inter'));
-	const taille = tailles[t.style] * t.taille * u;
+	const police = famille(policeTexte(t));
+	const taille = TAILLES_TEXTE[t.style] * t.taille * u;
 	const justif = t.position === 'haut' ? 'flex-start' : t.position === 'bas' ? 'flex-end' : 'center';
 	let contenu: ReactNode = a.visible;
 	const base: CSSProperties = { fontFamily: police, color: t.couleur, fontSize: taille, lineHeight: 1.1, textShadow: OMBRE, textAlign: 'center', maxWidth: '86%', whiteSpace: 'pre-wrap' };
@@ -396,13 +390,6 @@ function SousTitresVue({ montage, largeur }: { montage: Montage; largeur: number
 			<div style={style}>{contenu}</div>
 		</AbsoluteFill>
 	);
-}
-
-/** Mot-clé à mettre en couleur : un mot long et parlant, environ une ligne sur trois. */
-const VIDES = /^(parce|comme|alors|quand|toujours|vraiment|beaucoup|maintenant|aujourd|quelque|because|really|actually)/i;
-export function ligneEnValeur(texte: string, index: number): boolean {
-	if (index % 3 !== 1) return false;
-	return texte.split(/\s+/).some((m) => m.replace(/[^\p{L}]/gu, '').length >= 7 && !VIDES.test(m));
 }
 
 /** Style « réseaux » (vidéo de référence) : 2-3 mots, gros, gras, au milieu-bas, petit « pop » d'apparition. */

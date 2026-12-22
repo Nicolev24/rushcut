@@ -1,219 +1,120 @@
-// Export local « automatique » : fabrique la vidéo DANS UN WEB WORKER (en arrière-plan) pour que
-// l'app reste fluide, et écrit la vidéo droit sur le disque (fichier choisi ou fichier temporaire
-// OPFS) pour ne jamais garder un gros fichier d'1 h en mémoire. Le son est mixé ici (sur la page, car
-// le worker n'a pas d'OfflineAudioContext) puis envoyé au worker en PCM.
-//
-// Filet de sécurité : si le worker n'est pas possible (vieux navigateur) ou échoue pour une raison
-// quelconque (polices absentes, etc.), on retombe AUTOMATIQUEMENT sur l'export classique
-// `exporterLocal` (sur le fil principal), qui est éprouvé. Donc, au pire, c'est comme avant.
-import { BlobSource, Input } from 'mediabunny';
-import { placer } from '../montage/plan';
+// Export sur l'appareil, « automatique » : fabrique la vidéo dans un Web Worker (l'app reste fluide) et
+// l'écrit droit sur le disque. Si le worker n'est pas possible ou échoue, la même fabrication recommence
+// dans la page (plus lent, mais avec exactement le même résultat).
 import { policesPourWorker } from '../montage/rendu/polices';
-import { construireSon } from './audioMix';
-import { exporterLocal, type AccesFichiers, type OptionsExport } from './exportLocal';
-import type { AudioPCM, BlobNomme, DemandeExport, ReponseExport, SortieWorker } from './exportTypes';
 import type { Montage } from '../montage/schema';
+import { exporterDansLaPage, type AccesFichiers, type OptionsExport } from './exportLocal';
+import type { DemandeExport, MatiereExport, ReponseExport, SortieWorker } from './exportTypes';
 
 export interface OptionsExportAuto extends OptionsExport {
-	/** Fichier choisi par Nicolas (File System Access). Sinon : OPFS, sinon mémoire. */
+	/** Fichier choisi par Nicolas (File System Access). Sinon : fichier temporaire, sinon mémoire. */
 	handle?: FileSystemFileHandle;
 }
 
-async function ouvrirVideo(blob: Blob): Promise<Input> {
-	return new Input({ source: new BlobSource(blob), formats: (await import('mediabunny')).ALL_FORMATS });
-}
+const opfsDispo = () => typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory;
+const SILENCE_MAX = 180_000;
 
-function opfsDispo(): boolean {
-	return typeof navigator !== 'undefined' && !!(navigator as unknown as { storage?: { getDirectory?: unknown } }).storage?.getDirectory;
-}
-
-/** Mixe le son du montage (sur la page) et le renvoie en canaux séparés (planar f32), prêts à transférer. */
-async function mixerAudioPCM(montage: Montage, acces: AccesFichiers): Promise<AudioPCM | null> {
-	if (typeof OfflineAudioContext === 'undefined') return null;
-	const places = placer(montage.clips);
-	const rushAvecSon = new Set<string>(places.map((p) => p.clip.rush_id));
-	const inputs = new Map<string, Input>();
-	const ouvrir = (id: string): Input | null => inputs.get(id) ?? null;
-	const ajouter = async (url: string | null, id: string) => {
-		if (!url || inputs.has(id)) return;
+/** Rassemble les fichiers dont la fabrication a besoin (le worker n'a pas accès aux adresses de la page). */
+async function rassembler(montage: Montage, acces: AccesFichiers, o: OptionsExport): Promise<MatiereExport> {
+	const lire = async (url: string | null): Promise<Blob | null> => {
+		if (!url) return null;
 		try {
-			inputs.set(id, await ouvrirVideo(await (await fetch(url)).blob()));
+			const r = await fetch(url);
+			return r.ok ? await r.blob() : null;
 		} catch {
-			/* audio indisponible */
+			return null;
 		}
 	};
-	for (const id of rushAvecSon) {
-		if (acces.estPhoto?.(id)) continue; // une photo n'a pas de son
-		const f = acces.fichierRush(id);
-		if (f && !inputs.has(id)) {
-			try {
-				inputs.set(id, await ouvrirVideo(f));
-			} catch {
-				/* rush illisible */
-			}
-		}
+	const uniques = (l: (string | undefined)[]) => [...new Set(l.filter(Boolean) as string[])];
+	const ids = uniques([...montage.clips, ...montage.superpositions].map((c) => c.rush_id));
+	const rushes = ids.flatMap((id) => {
+		const blob = acces.fichierRush(id);
+		return blob ? [{ id, blob }] : [];
+	});
+	const images: MatiereExport['images'] = [];
+	for (const id of uniques([...montage.images.map((i) => i.image_id), ...montage.encarts.flatMap((e) => [...e.captures, e.icone])])) {
+		const blob = await lire(acces.urlImage(id));
+		if (blob) images.push({ id, blob, video: montage.images.some((x) => x.image_id === id && x.video) });
 	}
-	for (const m of montage.musiques) await ajouter(acces.urlAudio(m.musique_id), m.musique_id);
-	for (const v of montage.sons) await ajouter(acces.urlAudio(v.son_id), v.son_id);
-	const buffer = await construireSon(montage, ouvrir).catch(() => null);
-	for (const input of inputs.values()) input.dispose?.();
-	if (!buffer) return null;
-	const nc = Math.max(1, buffer.numberOfChannels);
-	const canaux: ArrayBuffer[] = [];
-	for (let c = 0; c < nc; c++) {
-		const src = buffer.getChannelData(c);
-		const copie = new Float32Array(src.length);
-		copie.set(src);
-		canaux.push(copie.buffer);
+	const sons: MatiereExport['sons'] = [];
+	for (const id of uniques([...montage.musiques.map((m) => m.musique_id), ...montage.sons.map((v) => v.son_id)])) {
+		const url = acces.urlAudio(id);
+		const blob = await lire(url);
+		if (blob) sons.push({ id, blob });
+		// Une vidéo livrée sans sa musique ou sa voix off, sans le dire : jamais.
+		else if (url) throw new Error('La musique ou une voix off n’a pas pu être chargée. Vérifie ta connexion et réessaie.');
 	}
-	return { taux: buffer.sampleRate, canaux };
+	return { montage, qualite: o.qualite, fps: o.fps, rushes, photos: ids.filter((id) => acces.estPhoto?.(id)), images, sons };
 }
 
-/** Rassemble les blobs (rushes, images, logos) dont le worker a besoin — il n'a pas accès aux URLs. */
-async function rassemblerBlobs(montage: Montage, acces: AccesFichiers) {
-	const places = placer(montage.clips);
-	const rushUtiles = new Set<string>([...places.map((p) => p.clip.rush_id), ...montage.superpositions.map((s) => s.rush_id)]);
-	const rushes: BlobNomme[] = [];
-	for (const id of rushUtiles) {
-		const f = acces.fichierRush(id);
-		if (f) rushes.push({ id, blob: f });
-	}
-	const images: { id: string; blob: Blob; video: boolean }[] = [];
-	const vus = new Set<string>();
-	for (const im of montage.images ?? []) {
-		if (vus.has(im.image_id)) continue;
-		vus.add(im.image_id);
-		const url = acces.urlImage(im.image_id);
-		if (!url) continue;
-		try {
-			const blob = await (await fetch(url)).blob();
-			const video = (montage.images ?? []).some((x) => x.image_id === im.image_id && x.video);
-			images.push({ id: im.image_id, blob, video });
-		} catch {
-			/* image indisponible */
-		}
-	}
-	const bitmaps: BlobNomme[] = [];
-	const vusB = new Set<string>();
-	for (const e of montage.encarts ?? []) {
-		for (const id of [...(e.captures ?? []), e.icone].filter(Boolean) as string[]) {
-			if (vusB.has(id)) continue;
-			vusB.add(id);
-			const url = acces.urlImage(id);
-			if (!url) continue;
-			try {
-				bitmaps.push({ id, blob: await (await fetch(url)).blob() });
-			} catch {
-				/* ignoré */
-			}
-		}
-	}
-	return { rushes, images, bitmaps };
-}
-
-/**
- * Export en arrière-plan via le worker. Renvoie le Blob à télécharger (ou null si déjà écrit dans le
- * fichier choisi). Lève une erreur si le worker n'aboutit pas — l'appelant doit alors retomber sur
- * l'export classique.
- */
-function exporterViaWorker(demande: Omit<DemandeExport, 'type'>, transferts: Transferable[], o: OptionsExportAuto, nettoyerOPFS?: () => void): Promise<Blob | null> {
+function exporterViaWorker(demande: Omit<DemandeExport, 'type'>, o: OptionsExportAuto): Promise<Blob | null> {
 	return new Promise((resolve, reject) => {
 		const worker = new Worker(new URL('./exportWorker.ts', import.meta.url), { type: 'module' });
-		// Garde-fou anti-blocage : si le worker n'envoie plus AUCUN signe de vie pendant 3 min (onglet
-		// en manque de mémoire, décodage figé…), on l'arrête et on bascule sur l'export classique
-		// éprouvé, plutôt que de laisser « charger » sans fin. Remis à zéro à chaque message.
+		// Si le worker ne donne plus aucun signe de vie, on l'arrête au lieu de laisser « charger » sans fin.
 		let minuteur: ReturnType<typeof setTimeout>;
-		const relancerGarde = () => {
-			clearTimeout(minuteur);
-			minuteur = setTimeout(() => fin(() => reject(new Error('le worker ne répond plus (export figé)'))), 180000);
-		};
 		const fin = (f: () => void) => {
 			clearTimeout(minuteur);
 			worker.terminate();
 			f();
+		};
+		const relancerGarde = () => {
+			clearTimeout(minuteur);
+			minuteur = setTimeout(() => fin(() => reject(new Error('le worker ne répond plus (export figé)'))), SILENCE_MAX);
 		};
 		o.signal?.addEventListener('abort', () => fin(() => reject(new Error('annulé'))), { once: true });
 		worker.onerror = (ev) => fin(() => reject(new Error(ev.message || 'le worker a échoué')));
 		worker.onmessage = async (ev: MessageEvent<ReponseExport>) => {
 			relancerGarde();
 			const m = ev.data;
-			if (m.type === 'progres') {
-				o.onProgress?.(m.p, m.etape === 'fini' ? 'fini' : 'fabrication de la vidéo');
-			} else if (m.type === 'erreur') {
-				fin(() => reject(new Error(m.message)));
-			} else if (m.type === 'fini') {
-				if (m.buffer) {
-					fin(() => resolve(new Blob([m.buffer!], { type: 'video/mp4' })));
-				} else if (demande.sortie.mode === 'opfs') {
-					try {
-						const dir = await (navigator as unknown as { storage: { getDirectory: () => Promise<FileSystemDirectoryHandle> } }).storage.getDirectory();
-						const fh = await dir.getFileHandle((demande.sortie as { nom: string }).nom);
-						const file = await fh.getFile(); // adossé au disque : pas de copie en RAM
-						nettoyerOPFS?.();
-						fin(() => resolve(file));
-					} catch (e) {
-						fin(() => reject(e instanceof Error ? e : new Error('lecture du fichier temporaire impossible')));
-					}
-				} else {
-					fin(() => resolve(null)); // écrit dans le fichier choisi
+			if (m.type === 'progres') o.onProgress?.(m.p, m.etape);
+			else if (m.type === 'erreur') fin(() => reject(new Error(m.message)));
+			else if (m.buffer) fin(() => resolve(new Blob([m.buffer!], { type: 'video/mp4' })));
+			else if (demande.sortie.mode === 'opfs') {
+				try {
+					const dir = await navigator.storage.getDirectory();
+					const file = await (await dir.getFileHandle(demande.sortie.nom)).getFile(); // sur le disque, pas en mémoire
+					fin(() => resolve(file));
+				} catch (e) {
+					fin(() => reject(e instanceof Error ? e : new Error('lecture du fichier temporaire impossible')));
 				}
-			}
+			} else fin(() => resolve(null)); // déjà écrit dans le fichier choisi
 		};
 		relancerGarde();
-		worker.postMessage({ type: 'go', ...demande }, transferts);
+		worker.postMessage({ type: 'go', ...demande });
 	});
 }
 
-export async function exporterLocalAuto(montage: Montage, acces: AccesFichiers, o: OptionsExportAuto): Promise<Blob | null> {
-	// Vieux navigateur sans worker : export classique direct.
-	if (typeof Worker === 'undefined') {
-		const writable = o.handle ? await o.handle.createWritable() : undefined;
-		return exporterLocal(montage, acces, { ...o, writable });
-	}
+/** Efface les fichiers temporaires des exports précédents (un vlog en 4K pèse plusieurs Go). */
+async function nettoyerTemporaires(): Promise<void> {
 	try {
-		o.onProgress?.(0.02, 'préparation du son');
-		const audio = await mixerAudioPCM(montage, acces);
-		const { rushes, images, bitmaps } = await rassemblerBlobs(montage, acces);
-
-		let sortie: SortieWorker;
-		let nomOPFS: string | undefined;
-		let nettoyerOPFS: (() => void) | undefined;
-		if (o.handle) {
-			sortie = { mode: 'handle', handle: o.handle };
-		} else if (opfsDispo()) {
-			nomOPFS = `export-${Date.now()}.mp4`;
-			sortie = { mode: 'opfs', nom: nomOPFS };
-			nettoyerOPFS = () => {
-				setTimeout(async () => {
-					try {
-						const dir = await (navigator as unknown as { storage: { getDirectory: () => Promise<FileSystemDirectoryHandle> } }).storage.getDirectory();
-						await (dir as unknown as { removeEntry: (n: string) => Promise<void> }).removeEntry(nomOPFS!);
-					} catch {
-						/* le fichier temporaire sera nettoyé par le navigateur */
-					}
-				}, 180000);
-			};
-		} else {
-			sortie = { mode: 'memoire' };
-		}
-
-		const photos = rushes.filter((r) => acces.estPhoto?.(r.id)).map((r) => r.id);
-		const transferts: Transferable[] = audio ? [...audio.canaux] : [];
-		const r = await exporterViaWorker({ montage, qualite: o.qualite, fps: o.fps, rushes, photos, images, bitmaps, audio, polices: policesPourWorker(), sortie }, transferts, o, nettoyerOPFS);
-		console.info('[export] arrière-plan (worker)');
-		return r;
-	} catch (e) {
-		if ((e as Error)?.message === 'annulé') return null;
-		console.info('[export] repli sur l’export classique :', (e as Error)?.message);
-		// Filet de sécurité : l'export classique, éprouvé, sur le fil principal.
-		let writable: WritableStream | undefined;
-		if (o.handle) {
-			try {
-				writable = await o.handle.createWritable();
-			} catch {
-				writable = undefined; // on téléchargera à la place
-			}
-		}
-		return exporterLocal(montage, acces, { ...o, writable });
+		const dir = await navigator.storage.getDirectory();
+		const noms: string[] = [];
+		for await (const nom of (dir as unknown as { keys: () => AsyncIterable<string> }).keys()) if (/^export-\d+\.mp4$/.test(nom)) noms.push(nom);
+		for (const n of noms) await dir.removeEntry(n).catch(() => undefined);
+	} catch {
+		/* le navigateur fera le ménage */
 	}
+}
+
+export async function exporterLocalAuto(montage: Montage, acces: AccesFichiers, o: OptionsExportAuto): Promise<Blob | null> {
+	o.onProgress?.(0.01, 'préparation');
+	const matiere = await rassembler(montage, acces, o);
+	if (typeof Worker !== 'undefined') {
+		try {
+			let sortie: SortieWorker = { mode: 'memoire' };
+			if (o.handle) sortie = { mode: 'handle', handle: o.handle };
+			else if (opfsDispo()) {
+				await nettoyerTemporaires();
+				sortie = { mode: 'opfs', nom: `export-${Date.now()}.mp4` };
+			}
+			const r = await exporterViaWorker({ ...matiere, polices: policesPourWorker(), sortie }, o);
+			console.info('[export] arrière-plan (worker)');
+			return r;
+		} catch (e) {
+			if ((e as Error)?.message === 'annulé') return null;
+			console.info('[export] repli dans la page :', (e as Error)?.message);
+		}
+	}
+	const writable = await o.handle?.createWritable().catch(() => undefined);
+	return exporterDansLaPage(matiere, { ...o, writable });
 }

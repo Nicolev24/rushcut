@@ -46,8 +46,8 @@ describe('rayonFlou — flou de fond fort et proportionnel à la taille du cadre
 		expect(rayonFlou(1920, 1080)).toBe(119); // 1080 * 0.11, arrondi
 	});
 
-	it('4K (3840x2160) → plafonné à 160 px (rendu pas trop lent)', () => {
-		expect(rayonFlou(3840, 2160)).toBe(160);
+	it('4K (3840x2160) → même flou, en proportion, que l’aperçu en 1080p', () => {
+		expect(rayonFlou(3840, 2160)).toBe(238);
 	});
 
 	it('petite taille → plancher à 60 px', () => {
