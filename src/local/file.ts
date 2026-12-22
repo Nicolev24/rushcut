@@ -6,6 +6,7 @@ import { jetonActuel } from '../auth';
 import { garderEcranAllume } from '../ecran';
 import { ajouterFichiers as envoyerEnEntier } from '../envois';
 import { estImage } from './analyse';
+import { copieEnCours, garder, lireCoffre } from './coffre';
 import { preparerPhoto } from './photo';
 
 export type EtatPrep = 'attente' | 'lecture' | 'conversion' | 'images' | 'envoi' | 'fini' | 'erreur' | 'illisible';
@@ -27,8 +28,38 @@ const abonnes = new Set<() => void>();
 const surFin = new Set<(projetId: string) => void>();
 let enCours = false;
 
-/** Fichiers d'origine gardés en mémoire pendant la séance (serviront à l'export). */
+/** Fichiers d'origine utilisables maintenant (choisis pendant la séance, ou relus dans le coffre). */
 export const originaux = new Map<string, File>();
+
+/** Relie une vidéo à son fichier d'origine et en garde une copie dans l'app pour la prochaine fois. */
+export function relierOriginal(projetId: string, rushId: string, fichier: File) {
+	originaux.set(rushId, fichier);
+	// Une fois copiée, on lit la copie : la carte SD peut être retirée.
+	garder({ projetId, rushId, fichier, fini: (f) => originaux.has(rushId) && originaux.set(rushId, nommer(f, fichier)) });
+}
+const nommer = (f: File, o: { name: string; type?: string; lastModified?: number }) => new File([f], o.name, { type: o.type || f.type, lastModified: o.lastModified ?? f.lastModified });
+
+/** À l'ouverture d'un projet : retrouve tout seul les vidéos gardées dans l'app. */
+export async function restaurerOriginaux(projetId: string, rushes: { id: string; nom_fichier: string; source?: string; type_mime?: string | null; derniere_modif?: number | null }[]): Promise<number> {
+	const manquants = rushes.filter((r) => r.source === 'local' && !originaux.has(r.id));
+	if (!manquants.length) return 0;
+	const gardes = await lireCoffre(projetId);
+	let n = 0;
+	for (const r of manquants) {
+		const f = gardes.get(r.id);
+		if (!f || originaux.has(r.id)) continue;
+		originaux.set(r.id, nommer(f, { name: r.nom_fichier, type: r.type_mime ?? '', lastModified: r.derniere_modif ?? undefined }));
+		n++;
+	}
+	if (n) publier();
+	return n;
+}
+
+/** Import coupé par un rechargement : on le termine avec la copie gardée, sans rien redemander. */
+export function reprendreImports(projetId: string, rushes: { id: string; statut: string; source?: string }[]) {
+	const f = rushes.filter((r) => r.source === 'local' && r.statut === 'preparation_locale' && !liste.some((p) => p.rushId === r.id)).flatMap((r) => originaux.get(r.id) ?? []);
+	if (f.length) preparerFichiers(projetId, f);
+}
 
 function publier() {
 	liste = [...liste];
@@ -56,7 +87,7 @@ export function preparationsActives() {
 
 if (typeof window !== 'undefined') {
 	window.addEventListener('beforeunload', (ev) => {
-		if (preparationsActives()) ev.preventDefault();
+		if (preparationsActives() || copieEnCours()) ev.preventDefault();
 	});
 }
 
@@ -159,21 +190,51 @@ async function envoyerFichier(rushId: string, nom: string, blob: Blob, progres?:
 
 // ------------------------------------------------------------------ traitement
 
-async function preparerUne(p: Preparation) {
-	if (estImage(p.nom, p.fichier.type)) return preparerUnePhoto(p);
-	maj(p, { etat: 'lecture', progression: 0, message: undefined });
+/** Fichier illisible ici : on retire sa fiche (sa copie part au prochain ménage). */
+async function oublier(p: Preparation) {
+	if (!p.rushId) return;
+	originaux.delete(p.rushId);
+	await api.supprimerRush(p.rushId).catch(() => undefined);
+	p.rushId = undefined;
+}
+
+/** Crée la fiche sur le serveur (ou reprend celle du même fichier) et garde la copie dans l'app. */
+async function inscrire(p: Preparation): Promise<Rush> {
 	const { rush } = await appel<{ rush: Rush }>(`/projets/${p.projetId}/rushes`, {
 		method: 'POST',
 		body: JSON.stringify({
 			mode: 'local',
 			nom_fichier: p.nom,
 			taille: p.taille,
-			type_mime: p.fichier.type,
+			type_mime: p.fichier.type || (estImage(p.nom, p.fichier.type) ? 'image/jpeg' : ''),
 			derniere_modif: p.fichier.lastModified
 		})
 	});
 	maj(p, { rushId: rush.id });
-	originaux.set(rush.id, p.fichier);
+	relierOriginal(p.projetId, rush.id, p.fichier);
+	return rush;
+}
+
+/**
+ * Tous les fichiers choisis sont inscrits et copiés dès le départ, avant la préparation (plus longue) :
+ * si la page se recharge en plein import, aucun n'est perdu.
+ */
+async function inscrireLesNouveaux() {
+	for (;;) {
+		const p = liste.find((x) => x.etat === 'attente' && !x.rushId);
+		if (!p) return;
+		try {
+			await inscrire(p);
+		} catch {
+			return; // réseau ou serveur : la préparation réessaiera et dira l'erreur
+		}
+	}
+}
+
+async function preparerUne(p: Preparation) {
+	if (estImage(p.nom, p.fichier.type)) return preparerUnePhoto(p);
+	maj(p, { etat: 'lecture', progression: 0, message: undefined });
+	const rush = await inscrire(p);
 	if (rush.statut === 'pret') {
 		maj(p, { etat: 'fini', progression: 1, message: 'Déjà importée' });
 		if (!rush.proxy) aProxifier.push({ rushId: rush.id, fichier: p.fichier, projetId: p.projetId });
@@ -203,15 +264,11 @@ async function preparerUnePhoto(p: Preparation) {
 	try {
 		r = await preparerPhoto(p.fichier);
 	} catch {
+		await oublier(p);
 		maj(p, { etat: 'illisible', message: 'Photo illisible sur cet ordinateur. Les photos « HEIC » de l’iPhone ne s’ouvrent pas ici : sur l’iPhone, Réglages → Appareil photo → Formats → « Le plus compatible », ou exporte-les en JPEG.' });
 		return;
 	}
-	const { rush } = await appel<{ rush: Rush }>(`/projets/${p.projetId}/rushes`, {
-		method: 'POST',
-		body: JSON.stringify({ mode: 'local', nom_fichier: p.nom, taille: p.taille, type_mime: p.fichier.type || 'image/jpeg', derniere_modif: p.fichier.lastModified })
-	});
-	maj(p, { rushId: rush.id });
-	originaux.set(rush.id, p.fichier);
+	const rush = await inscrire(p);
 	if (rush.statut === 'pret') {
 		maj(p, { etat: 'fini', progression: 1, message: 'Déjà importée' });
 		return;
@@ -270,17 +327,14 @@ async function traiter() {
 	const liberer = garderEcranAllume();
 	try {
 		for (;;) {
+			await inscrireLesNouveaux();
 			const p = liste.find((x) => x.etat === 'attente');
 			if (!p) break;
 			try {
 				await preparerUne(p);
 			} catch (e) {
 				if (e instanceof Error && e.name === 'VideoIllisible') {
-					if (p.rushId) {
-						originaux.delete(p.rushId);
-						await api.supprimerRush(p.rushId).catch(() => undefined);
-						p.rushId = undefined;
-					}
+					await oublier(p);
 					maj(p, {
 						etat: 'illisible',
 						message: 'Cet appareil ne sait pas lire cette vidéo. Tu peux l’envoyer en entier : elle sera préparée sur le serveur (plus long).'
@@ -310,12 +364,12 @@ export function lienOriginal(rushId: string): string | null {
 	return liensOriginaux.get(rushId)!;
 }
 /** Associe des fichiers choisis aux rushes du projet (même nom et même taille). */
-export function associerOriginaux(fichiers: File[], rushes: { id: string; nom_fichier: string; taille: number }[]): number {
+export function associerOriginaux(projetId: string, fichiers: File[], rushes: { id: string; nom_fichier: string; taille: number }[]): number {
 	let n = 0;
 	for (const r of rushes) {
 		const f = fichiers.find((x) => x.name === r.nom_fichier && x.size === r.taille) ?? fichiers.find((x) => x.name === r.nom_fichier);
 		if (f && !originaux.has(r.id)) {
-			originaux.set(r.id, f);
+			relierOriginal(projetId, r.id, f);
 			n++;
 		}
 	}

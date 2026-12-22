@@ -5,7 +5,7 @@ import { ajouterSuperposition, insererRush, remplacerRush } from '../../editeur/
 import { modifier, nid, selectionner, useEditeur } from '../../editeur/etat';
 import { garderEcranAllume } from '../../ecran';
 import { duree as fDuree, dateHeure, taille } from '../../format';
-import { originaux } from '../../local/file';
+import { originaux, relierOriginal } from '../../local/file';
 import { retrouverOriginaux } from '../../local/poignees';
 import { associer, type SegmentDemande } from '../../local/segments';
 import { abonnerPleineQualite, envoyerPleineQualite, etatsPleineQualite, pleineQualiteFaite } from '../../local/pleineQualite';
@@ -347,7 +347,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 		if (!liste || !manquants) return;
 		const tous = Array.from(liste);
 		const trouves = associer(tous, manquants.besoins);
-		for (const [id, f] of Object.entries(trouves)) originaux.set(id, f);
+		for (const [id, f] of Object.entries(trouves)) relierOriginal(projetId, id, f);
 		const fichiers: Record<string, File> = {};
 		for (const s of manquants.besoins) {
 			const f = trouves[s.rush_id] ?? originaux.get(s.rush_id);
@@ -462,7 +462,7 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 	async function fichiersLocalChoisis(liste: FileList | null) {
 		if (!liste || !manqueLocal) return;
 		const trouves = associer(Array.from(liste), manqueLocal);
-		for (const [id, f] of Object.entries(trouves)) originaux.set(id, f);
+		for (const [id, f] of Object.entries(trouves)) relierOriginal(projetId, id, f);
 		const encore = manqueLocal.filter((s) => !originaux.has(s.rush_id));
 		if (encore.length) {
 			setErreur(`Il manque encore : ${[...new Set(encore.map((s) => s.nom_fichier))].join(', ')}`);

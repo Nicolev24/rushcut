@@ -17,7 +17,7 @@ import { couperA } from '../montage/plan';
 import type { Media } from '../montage/rendu/Composition';
 import { Montage as SchemaMontage, type Montage } from '../montage/schema';
 import { aller } from '../navigation';
-import { abonnerPreparations, associerOriginaux, lienOriginal, listePreparations } from '../local/file';
+import { abonnerPreparations, associerOriginaux, lienOriginal, listePreparations, restaurerOriginaux } from '../local/file';
 import { envoyerPleineQualite } from '../local/pleineQualite';
 import { ENVOI_AUTO_MAX, total } from '../local/stockage';
 
@@ -96,6 +96,7 @@ export default function PageMontage({ id }: { id: string }) {
 		async (ouvrirId?: string) => {
 			try {
 				const [p, m, mu] = await Promise.all([api.projet(id), appel<Reponse>(`/projets/${id}/montages`), appel<{ musiques: MusiqueBiblio[] }>('/musiques')]);
+				await restaurerOriginaux(id, p.rushes); // les vidéos gardées dans l'app, avant d'afficher quoi que ce soit
 				setProjet(p.projet);
 				setRushes(p.rushes);
 				setDonnees(m);
@@ -498,7 +499,7 @@ export default function PageMontage({ id }: { id: string }) {
 				)}
 				{absents.length > 0 && (
 					<>
-						<input ref={choixOriginaux} type="file" accept="video/*,.mov,.mp4,.m4v,image/*,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple className="hidden" onChange={(e) => { const n = associerOriginaux(Array.from(e.target.files ?? []), rushes); message(n ? `${n} fichier${n > 1 ? 's' : ''} retrouvé${n > 1 ? 's' : ''}.` : 'Aucun fichier de ce projet dans ta sélection.'); e.target.value = ''; }} />
+						<input ref={choixOriginaux} type="file" accept="video/*,.mov,.mp4,.m4v,image/*,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple className="hidden" onChange={(e) => { const n = associerOriginaux(id, Array.from(e.target.files ?? []), rushes); message(n ? `${n} fichier${n > 1 ? 's' : ''} retrouvé${n > 1 ? 's' : ''}.` : 'Aucun fichier de ce projet dans ta sélection.'); e.target.value = ''; }} />
 						<button className="w-full truncate rounded-xl bg-alerte/10 px-3 py-2 text-left text-sm text-alerte" onClick={() => choixOriginaux.current?.click()}>
 							{absents.length} fichier{absents.length > 1 ? 's' : ''} à retrouver sur cet appareil : touche ici pour le{absents.length > 1 ? 's' : ''} rechoisir
 						</button>

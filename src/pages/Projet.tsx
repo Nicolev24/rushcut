@@ -14,11 +14,15 @@ import {
 	masquerTerminees,
 	preparerFichiers,
 	quandPreparationFinie,
+	reprendreImports,
+	restaurerOriginaux,
 	reessayerPreparation,
 	retirerPreparation,
 	type Preparation
 } from '../local/file';
 import { retenirDossier } from '../local/poignees';
+import EtatVideos from '../composants/EtatVideos';
+import { menageProjet } from '../local/coffre';
 import { aller } from '../navigation';
 
 export default function PageProjet({ id }: { id: string }) {
@@ -38,7 +42,11 @@ export default function PageProjet({ id }: { id: string }) {
 
 	const charger = useCallback(async () => {
 		try {
+			const avant = Date.now();
 			const r = await api.projet(id);
+			await restaurerOriginaux(id, r.rushes);
+			reprendreImports(id, r.rushes);
+			void menageProjet(id, r.rushes.map((x) => x.id), avant);
 			setProjet(r.projet);
 			setRushes(r.rushes);
 			setErreur(null);
@@ -229,13 +237,15 @@ export default function PageProjet({ id }: { id: string }) {
 				<details className="mt-3 text-sm text-doux">
 					<summary className="cursor-pointer list-none">Import rapide : tes vidéos restent sur ton appareil · <span className="underline">comment ?</span></summary>
 					<div className="mt-2 space-y-1">
-						<p>L’app lit seulement le son et quelques images de chaque vidéo : l’import prend quelques secondes. Les originaux servent à l’aperçu et à l’export en pleine qualité.</p>
+						<p>L’app lit seulement le son et quelques images de chaque vidéo : l’import prend quelques secondes. Une copie de chaque vidéo est gardée dans l’app, sur ton appareil : tu n’as plus à la rechoisir.</p>
 						<p>Carte SD (appareil photo, GoPro) : choisis les vidéos dans Fichiers. iPhone : dans Photos (si iOS propose « Options », prends « Actuel »).</p>
 					</div>
 				</details>
 			</section>
 
 			{/* Préparations sur l'appareil */}
+			<EtatVideos rushes={rushes} />
+
 			{preps.length > 0 && (
 				<section className="mb-6 space-y-2">
 					<div className="flex items-center justify-between">
@@ -291,9 +301,6 @@ export default function PageProjet({ id }: { id: string }) {
 				))}
 			</div>
 
-			<p className="mt-8 text-center text-xs text-doux">
-				Les originaux restent sur ton appareil : ils serviront seulement à l’export final, en pleine qualité.
-			</p>
 
 			{ouvert && (
 				<Lecteur

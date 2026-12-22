@@ -39,6 +39,9 @@ chaque photo en **plan plein écran de 4 s**, à sa date de prise de vue parmi l
 dans l'éditeur, « Incruster » la met en petit par-dessus la vidéo et « Plein écran » fait l'inverse. Les photos ne passent pas par l'analyse
 vidéo.
 
+L'app garde aussi une copie de chaque original dans son propre stockage sur l'appareil (`src/local/coffre.ts`) :
+après un rechargement, elle le retrouve seule. La copie est effacée avec la vidéo ou le projet.
+
 ### Secours : envoi complet (si l'appareil ne sait pas lire la vidéo)
 1. L'app envoie le fichier en morceaux de 32 Mo (3 à la fois). Si la connexion coupe, l'envoi
    réessaie tout seul ; si l'app est fermée, re-choisir le même fichier reprend là où il s'était arrêté.

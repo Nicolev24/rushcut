@@ -98,7 +98,7 @@ export async function retrouverOriginaux(
 		if (perm !== 'granted') return 0;
 		const fichiers: File[] = [];
 		await listerVideos(dir, 0, fichiers);
-		return associerOriginaux(fichiers, manquants);
+		return associerOriginaux(projetId, fichiers, manquants);
 	} catch {
 		return 0;
 	}

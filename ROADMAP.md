@@ -236,6 +236,15 @@
 - **0 € garanti** : envois bloqués à 9 Go de stockage (gratuit jusqu'à 10 Go).
 - **Reste à vérifier en vrai** : réponses de Claude Opus sur un vrai vlog et limites de l'abonnement, iPhone HDR, GoPro, export d'1 h, iPad.
 
+## Vidéos gardées dans l'app (22 décembre 2026) 🧪 (à valider sur iPhone)
+- Demande de Nicolas : ne plus réimporter ses vidéos à chaque rechargement de la page.
+- À l'import, l'app copie chaque fichier dans son propre stockage sur l'appareil (OPFS : `src/local/coffre.ts`,
+  `coffreWorker.ts`, règles testées dans `coffreRegles.ts`) et le retrouve seule à l'ouverture. Rien n'est envoyé en ligne.
+- Un import coupé par un rechargement se termine tout seul. Supprimer un projet ou une vidéo libère la place.
+- L'app laisse toujours 1 Go libre ; sans place, elle le dit et l'ancien fonctionnement (rechoisir) reste.
+- Projets d'avant : réimporter une dernière fois. Un autre appareil n'a pas ces copies (il a l'aperçu en ligne).
+- Essayé dans Chromium (fermeture complète, réouverture, export). Pas essayé dans Safari.
+
 ## À faire
 - **Vraie recopie des passages non modifiés, sans ré-encodage** (export encore plus rapide et sans aucune
   perte sur les bouts de vidéo où tu n'as rien ajouté). C'est délicat : il faut découper exactement sur les
@@ -249,5 +258,5 @@
 - En envoi complet (secours), l'original est remplacé par une version 1080p après conversion.
 - Rendu de l'export sur GitHub : environ 1 à 2 fois la durée de la vidéo en 1080p, nettement plus en 4K.
 - Sans l'abonnement Claude branché : montage par règles (pas de description des images, pas de chat ni de traduction).
-- Sur iPad, la préparation s'arrête si on quitte l'app ; il suffit de re-choisir les vidéos.
-- Safari sur iPad ne mémorise pas un dossier : à l'export, il faudra re-choisir les vidéos (l'app les reconnaît par nom et taille).
+- Sur iPad, la préparation s'arrête si on quitte l'app ; elle reprend seule à la réouverture si la copie a eu le temps de se faire.
+- Vidéos à rechoisir seulement si l'appareil n'a pas eu la place de les garder, ou si Safari a effacé les fichiers de l'app.

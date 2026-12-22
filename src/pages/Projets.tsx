@@ -5,6 +5,7 @@ import { MODE_DEV } from '../config';
 import Dialogue from '../composants/Dialogue';
 import { Film, Plus, Sortie } from '../composants/Icones';
 import { dateHeure, taille } from '../format';
+import { menageProjets } from '../local/coffre';
 import { aller } from '../navigation';
 
 export default function Projets() {
@@ -16,7 +17,10 @@ export default function Projets() {
 
 	const charger = useCallback(async () => {
 		try {
-			setProjets((await api.projets()).projets);
+			const avant = Date.now();
+			const { projets: l } = await api.projets();
+			setProjets(l);
+			void menageProjets(l.map((p) => p.id), avant);
 			setErreur(null);
 		} catch (e) {
 			setErreur((e as Error).message);
