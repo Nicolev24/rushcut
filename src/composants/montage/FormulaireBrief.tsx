@@ -81,7 +81,7 @@ export default function FormulaireBrief({
 		<div className="space-y-6">
 			<section>
 				<h3 className="mb-3 text-sm font-semibold text-doux uppercase">Quel genre de vidéo ?</h3>
-				<div className="flex gap-3 overflow-x-auto pb-1">
+				<div className="flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-3 sm:overflow-visible">
 					{modeles.map((m) => (
 						<button
 							key={m.id}
@@ -90,7 +90,7 @@ export default function FormulaireBrief({
 								setModele(m.id);
 								setBrief((b) => appliquerModele(b, m));
 							}}
-							className={`min-w-44 shrink-0 rounded-2xl p-4 text-left transition ${modele === m.id ? 'bg-accent/15 ring-2 ring-accent' : 'bg-surface-2 hover:bg-ligne'}`}
+							className={`w-56 shrink-0 rounded-2xl p-4 text-left sm:w-auto transition ${modele === m.id ? 'bg-accent/15 ring-2 ring-accent' : 'bg-surface-2 hover:bg-ligne'}`}
 						>
 							<p className="font-semibold">{m.nom}</p>
 							<p className="mt-1 text-xs text-doux">{m.description}</p>

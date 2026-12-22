@@ -70,6 +70,7 @@ const serveur = createServer(async (q, s) => {
 		resultat = JSON.parse(corps);
 		return json({ id: 'x' });
 	}
+	if (url === '/images') return json({ images: [] });
 	if (/^\/generations\/g$/.test(url)) return json(generation());
 	json({});
 });

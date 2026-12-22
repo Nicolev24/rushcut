@@ -22,9 +22,9 @@ import { fondSansRecadrageAbusif } from '../montage/rendu/fond';
 import { dessinerImage, preparerRendu, visibles, type Image2D } from '../montage/renduCanvas';
 import type { Montage } from '../montage/schema';
 import type { MatiereExport } from './exportTypes';
+import { DEBIT } from './exportTypes';
 import { MesureVolume, MixeurSon, TAUX, fluxMediabunny, gainVers14, niveler, sourcesSon } from './mixeurSon';
 
-const DEBIT = { '720p': 8e6, '1080p': 16e6, '4k': 45e6 } as const;
 const TRANCHE = 5; // secondes de son par tranche
 
 export interface OptionsCoeur {

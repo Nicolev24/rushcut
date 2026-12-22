@@ -35,8 +35,8 @@ Sur ordinateur (Chrome, Edge), « Ouvrir la carte SD / un dossier » lit tout le
 
 On peut aussi **importer des photos** (JPG, PNG, WebP, HEIC…) dans le même bouton : l'original reste sur
 l'appareil, seule une petite image (1600 px) est envoyée pour l'aperçu (`src/local/photo.ts`). L'IA pose
-chaque photo en **plan plein écran de 4 s**, à la suite du montage et dans l'ordre chronologique, fixe et
-sans son ; Nicolas la déplace ou la retire ensuite dans la timeline. Les photos ne passent pas par l'analyse
+chaque photo en **plan plein écran de 4 s**, à sa date de prise de vue parmi les vidéos, fixe et sans son ;
+dans l'éditeur, « Incruster » la met en petit par-dessus la vidéo et « Plein écran » fait l'inverse. Les photos ne passent pas par l'analyse
 vidéo.
 
 ### Secours : envoi complet (si l'appareil ne sait pas lire la vidéo)
@@ -59,6 +59,10 @@ vidéo.
   `main`, workflow `traitement.yml`) : aucun secret n'est stocké dans le dépôt public.
 - Le journal public des workflows ne contient que des pourcentages (jamais de lieu ni de date).
 
+### Rester gratuit
+Le stockage R2 est gratuit jusqu'à 10 Go, payant au-delà : l'app refuse d'envoyer au-dessus de 9 Go
+(`worker/commun.ts`, `src/local/stockage.ts`) et n'envoie plus toute seule les originaux au-delà de 2 Go.
+
 ## Montage (phases 2 à 6)
 
 - **Le montage = un fichier JSON** (`src/montage/schema.ts`, validé par zod) : plans de la piste principale,
@@ -68,18 +72,20 @@ vidéo.
 - **Analyse** (une fois par vidéo, `traitement/montage.ts` + `traitement/transcrire.py`, workflow `montage.yml`) :
   Whisper (faster-whisper, gratuit) au mot près, plans, silences, netteté/luminosité/mouvement (FFmpeg),
   lieu (GPS → OpenStreetMap), images clés en planches décrites par Claude si l'abonnement est branché.
+- **Longues vidéos** (`src/montage/longues.ts`) : une prise de plus de 2 min est découpée en plusieurs passages
+  utilisables ; un film de plus de 10 min est monté chapitre par chapitre.
+- **Relecture** (`src/montage/correction.ts`) : Claude corrige la transcription (noms, accords) avant le montage.
 - **Génération** : Claude (abonnement, secret `CLAUDE_CODE_OAUTH_TOKEN`) choisit les passages ; sinon des règles
   (`src/montage/auto.ts`) : phrases entières sans « euh », passages flous écartés, accroche, chronologie,
   musique choisie dans la bibliothèque, coupes calées sur le rythme, baisse de la musique pendant la parole.
 - **Chat et traduction** : même workflow, types `chat` et `traduction` (abonnement Claude nécessaire).
-- **Export sur l'ordinateur** (`src/local/exportLocalAuto.ts` orchestre, `src/local/exportWorker.ts` fabrique
-  en arrière-plan, `src/local/exportLocal.ts` = moteur + secours, `src/local/audioMix.ts`,
-  `src/montage/renduCanvas.ts`, `src/montage/planExport.ts`) : la vidéo finale est fabriquée **dans le
-  navigateur** (WebCodecs + mediabunny), **en arrière-plan** (Web Worker, l'app reste fluide), sans cloud ;
-  les passages sans habillage sont recopiés tels quels (méthode 2). Écriture au fur et à mesure sur le disque
-  (fichier choisi sur Chrome/Edge, sinon fichier temporaire OPFS puis téléchargement sur Safari/iPad) : jamais
-  un film d'1 h gardé en mémoire. Si le worker échoue, repli automatique sur le moteur classique. Vérif :
-  `node outils/banc-essai/export-e2e.cjs`.
+- **Export sur l'appareil** (`src/local/exportLocalAuto.ts` orchestre, `src/local/exportCoeur.ts` = le moteur,
+  `src/local/exportWorker.ts` le fait tourner en arrière-plan, `src/local/mixeurSon.ts` = le son,
+  `src/montage/renduCanvas.ts` = le dessin, `src/montage/rendu/regles.ts` = règles communes avec l'aperçu) :
+  la vidéo est fabriquée dans le navigateur (WebCodecs + mediabunny), entièrement refabriquée en haute qualité.
+  L'image et le son sont traités par petites tranches et écrits au fur et à mesure sur le disque : la mémoire ne
+  grandit pas avec la durée. Vérifs : `node outils/banc-essai/export-e2e.cjs` (+ `-portrait`, `-photo`) et
+  `node outils/banc-essai/fidelite.cjs` (compare l'aperçu et l'export).
 - **Export (secours cloud)** (`traitement/exporter.ts`, workflow `export.yml`) : si le navigateur ne sait pas
   fabriquer la vidéo, l'appareil relit les originaux et envoie seulement les passages utilisés
   (`src/local/segments.ts`), puis rendu Remotion sur GitHub et téléchargement.
@@ -112,5 +118,6 @@ le stockage R2 et ses tables sont créés automatiquement la première fois.
   3. après un envoi : `RUSH_ID=<id> API=http://localhost:8787 MODE_DEV=1 node traitement/traiter-rush.mjs`.
 - Code : `src/` (interface React + Tailwind), `worker/` (API), `traitement/` (scripts GitHub Actions),
   `migrations/` (schéma D1), `tests/`.
+- Chaîne IA sans abonnement (faux serveur, faux Claude, vraie transcription) : `node outils/banc-essai/chaine-ia.mjs`.
 - Essai complet de bout en bout : `node outils/essai-complet.mjs` (avec `wrangler dev` lancé) ou workflow « Essai complet » sur GitHub (voix de synthèse + vraie transcription + vrai rendu).
 - Licence Remotion : gratuite pour un particulier ou une entreprise de 3 personnes maximum.

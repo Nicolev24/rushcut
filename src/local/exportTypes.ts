@@ -44,3 +44,6 @@ export type ReponseExport =
 	| { type: 'progres'; p: number; etape: string }
 	| { type: 'fini'; buffer?: ArrayBuffer } // buffer seulement en mode « memoire »
 	| { type: 'erreur'; message: string };
+
+/** Débit de l'image (bits par seconde) selon la qualité choisie. */
+export const DEBIT = { '720p': 8e6, '1080p': 16e6, '4k': 45e6 } as const;

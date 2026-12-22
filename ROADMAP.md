@@ -118,7 +118,7 @@
   `piste.hasHighDynamicRange()` de mediabunny), l'export **passe automatiquement par le serveur**, qui
   convertit proprement le HDR en SDR (`tonemap=hable`, `traitement/sonde.mjs`) ; un message le dit. Les
   vidéos normales (SDR) restent en export local rapide.
-- Code : `src/local/exportLocal.ts` (moteur), `src/local/audioMix.ts` (son), `src/montage/renduCanvas.ts`
+- Code *(à cette date ; remplacé le 22 décembre 2026, voir plus bas)* : `src/local/exportLocal.ts` (moteur), `src/local/audioMix.ts` (son), `src/montage/renduCanvas.ts`
   (dessin d'une image), `src/montage/planExport.ts` (copie/refabrication). Vérif bout-en-bout :
   `node outils/banc-essai/export-e2e.cjs` (fabrique un vrai MP4 dans un navigateur, fixtures ffmpeg).
 
@@ -185,7 +185,8 @@
   quel que soit le format paysage (avant, c'était un seuil géométrique ; maintenant c'est garanti).
   Et le flou de fond est **beaucoup plus fort** (« on ne doit plus voir l'image sur les côtés ») :
   il était fixe à 40 px (faible sur une image 4K), il est désormais **proportionnel à la taille**
-  (≈ 11 % du petit côté, de 60 à 160 px) et plus sombre, identique dans l'aperçu et les deux exports.
+  (≈ 11 % du petit côté, de 60 à 160 px) et plus sombre, prévu identique partout. *(Correction du 22 décembre : à ce
+  moment seul l'export local avait été regardé, et le flou y était trop faible en 4K. Réglé depuis.)*
   Formule commune `rayonFlou` / `filtreFondFlou` dans `src/montage/rendu/fond.ts`, utilisée par
   `Composition.tsx` (aperçu + serveur) et `renduCanvas.ts` (ordinateur). Tests : `tests/fond_portrait.test.ts`.
 - **Correctif (17 décembre 2026) : l'export sur l'ordinateur déformait encore les plans portrait.**
@@ -195,7 +196,7 @@
   forme** (portrait ou paysage), mise à l'échelle pour tenir dans le cadre sans déformation
   (`src/local/exportWorker.ts` : la taille du `CanvasSink` suit `displayWidth/displayHeight` du plan au
   lieu de la taille de sortie). Le compositeur ajoute alors tout seul les bandes floues. Vérifié sur une
-  vraie vidéo portrait : le carré de contrôle reste carré, bandes floues sur les côtés
+  vidéo portrait **de synthèse** (puis confirmé par Nicolas sur sa vraie vidéo) : le carré de contrôle reste carré, bandes floues sur les côtés
   (`outils/banc-essai/export-e2e-portrait.cjs`).
 - **Photos d'iPhone prises en portrait** : elles sont stockées en paysage + un drapeau de rotation (EXIF).
   On lit maintenant les photos avec `imageOrientation: 'from-image'` (à l'import `src/local/photo.ts` et à
@@ -217,6 +218,23 @@
   « Où enregistrer ? ». Garde-fou anti-blocage : si le worker ne répond plus pendant 3 min, on l'arrête et
   on bascule sur l'export classique éprouvé au lieu de « charger » sans fin. Code :
   `src/composants/montage/Panneaux2.tsx`, `src/local/exportLocalAuto.ts`.
+
+## Vlogs longs, IA plus précise, app plus simple (22 décembre 2026) 🧪 (à valider sur un vrai vlog)
+- **Export** : nouveau moteur (`exportCoeur.ts`, `mixeurSon.ts`), mêmes règles de dessin que l'aperçu. Correction :
+  l'ancien gardait encore tout le **son** du film en mémoire, contrairement à ce qui est écrit plus haut
+  (« Gros export sûr »). Mesuré : 1 132 Mo de mémoire pour 1 min de film, 1 123 Mo pour 6 min. Un film d'1 h n'a pas été essayé.
+  `planExport.ts` et `audioMix.ts` n'existent plus : aucun passage n'est recopié tel quel.
+- **Compréhension** : jusqu'à 360 images par longue vidéo, longues prises découpées en passages, prises comparées par
+  lots, montage par chapitres, Opus en premier (abonnement).
+- **Sous-titres** : Whisper large-v3-turbo (5,2 % de mots faux contre 15,7 % sur un essai de voix lue), puis relecture
+  par Claude ; rien d'inventé sur le vent ou un moteur. Les corrections à la main ne sont jamais refaites.
+- **Photos** : posées à leur date ; « Incruster » / « Plein écran » dans l'éditeur.
+- **Éditeur** : la frise ne dessine que ce qui est autour de la tête de lecture ; essayé avec 600 plans et 2 400 sous-titres
+  (1 h) ; bouton « Tout voir ». Export : options rares repliées, poids du fichier annoncé.
+- **Import** : une seule carte d'avancement au-delà de 3 fichiers. **Formulaire** : durée jusqu'à 1 h 30.
+- **Réparé** : la langue choisie juste avant l'export et « Réduire le bruit » étaient ignorés par l'export local.
+- **0 € garanti** : envois bloqués à 9 Go de stockage (gratuit jusqu'à 10 Go).
+- **Reste à vérifier en vrai** : réponses de Claude Opus sur un vrai vlog et limites de l'abonnement, iPhone HDR, GoPro, export d'1 h, iPad.
 
 ## À faire
 - **Vraie recopie des passages non modifiés, sans ré-encodage** (export encore plus rapide et sans aucune

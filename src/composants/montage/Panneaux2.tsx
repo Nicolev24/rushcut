@@ -12,6 +12,8 @@ import { abonnerPleineQualite, envoyerPleineQualite, etatsPleineQualite, pleineQ
 import { navigateurGereExport, utiliseHDR } from '../../local/exportLocal';
 import { EXPORT_SERVEUR_MAX, MESSAGE_STOCKAGE, total } from '../../local/stockage';
 import { exporterLocalAuto } from '../../local/exportLocalAuto';
+import { DEBIT } from '../../local/exportTypes';
+import { dureeMontage } from '../../montage/plan';
 import type { Montage } from '../../montage/schema';
 import { versSrt } from '../../montage/srt';
 import { LANGUES } from './FormulaireBrief';
@@ -547,23 +549,13 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 				<Titre>Qualité</Titre>
 				<Puces valeurs={['720p', '1080p', '4k'] as const} valeur={qualite} noms={{ '720p': '720p', '1080p': '1080p', '4k': '4K (qualité maximale)' }} onChange={setQualite} />
 			</div>
-			<div>
-				<Titre>Images par seconde</Titre>
-				<Puces valeurs={['24', '25', '30', '60'] as const} valeur={fps as '30'} onChange={setFps} />
-			</div>
 			{langues.length > 1 && (
 				<div>
 					<Titre>Langue des sous-titres et textes</Titre>
 					<Puces valeurs={langues} valeur={langue} noms={LANGUES} onChange={setLangue} />
 				</div>
 			)}
-			<Interrupteur libelle="Réduire le bruit de fond et le vent (fabriqué sur le serveur, plus long)" valeur={debruitage} onChange={setDebruitage} />
 			<Interrupteur libelle="Sous-titres incrustés dans la vidéo" valeur={montage.sous_titres.actif} onChange={(actif) => modifier((m) => ({ ...m, sous_titres: { ...m.sous_titres, actif } }))} />
-			{(montage.sous_titres.pistes[langue]?.length ?? 0) > 0 && (
-				<button className="bouton-secondaire w-full" onClick={telechargerSrt}>
-					Télécharger les sous-titres (.srt)
-				</button>
-			)}
 			{!local && avecLocales && (
 				<div className="rounded-2xl bg-surface-2 p-3 text-sm">
 					<p className="font-semibold">
@@ -614,9 +606,9 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 			) : (
 				<>
 					<button className="bouton-principal w-full" disabled={Boolean(etape) || enCours} onClick={() => void exporterMaintenant()}>
-						{etape ? 'Export en cours…' : enCours ? 'Rendu en cours…' : local ? 'Exporter la vidéo (sur cet ordinateur)' : 'Exporter en MP4'}
+						{etape ? 'Export en cours…' : enCours ? 'Rendu en cours…' : local ? 'Exporter la vidéo' : 'Exporter en MP4'}
 					</button>
-					{local && !etape && <p className="mt-1 text-center text-xs text-doux">Fabriqué sur ton ordinateur, sans envoi : rapide. Choisis où enregistrer le fichier.</p>}
+					{local && !etape && <p className="mt-1 text-center text-xs text-doux">Fabriqué sur ton appareil, rien n’est envoyé. {fDuree(dureeMontage(montage))} de film, environ {taille(((DEBIT[qualite] + 192_000) * dureeMontage(montage)) / 8)}.</p>}
 				</>
 			)}
 			{finiLocal && <p className="rounded-xl bg-accent/10 p-3 text-sm font-semibold">{finiLocal}</p>}
@@ -635,6 +627,22 @@ export function PanneauExport({ projetId, montageId, montage, rushes, audios, on
 					Détail technique (à me montrer si ça recommence) : {detailExport}
 				</p>
 			)}
+
+			<details className="rounded-2xl bg-surface-2 p-3">
+				<summary className="cursor-pointer text-sm font-semibold text-doux">Plus d’options (bruit de fond, images par seconde, fichier de sous-titres)</summary>
+				<div className="mt-3 space-y-4">
+					<Interrupteur libelle="Réduire le bruit de fond et le vent (fabriqué sur le serveur, plus long)" valeur={debruitage} onChange={setDebruitage} />
+					<div>
+						<Titre>Images par seconde</Titre>
+						<Puces valeurs={['24', '25', '30', '60'] as const} valeur={fps as '30'} onChange={setFps} />
+					</div>
+					{(montage.sous_titres.pistes[langue]?.length ?? 0) > 0 && (
+						<button className="bouton-secondaire w-full" onClick={telechargerSrt}>
+							Télécharger les sous-titres (.srt)
+						</button>
+					)}
+				</div>
+			</details>
 
 			{exports.length > 0 && (
 				<div className="space-y-2">

@@ -124,7 +124,9 @@ export async function preparerRapide(fichier: File, progres: (etape: 'lecture' |
 	const temps = new Set<number>();
 	for (const t of instantsVises(duree)) {
 		const p = await paquets.getKeyPacket(t, { metadataOnly: true }).catch(() => null);
-		temps.add(p ? Math.max(0, p.timestamp) : t);
+		// L'image clé est la plus rapide à lire ; si elle est loin (capture d'écran, vidéo déjà exportée),
+		// on lit l'image exacte : sinon plusieurs instants donneraient la même image.
+		temps.add(p && t - p.timestamp <= 1.2 ? Math.max(0, p.timestamp) : t);
 	}
 	const instants = [...temps].sort((a, b) => a - b);
 	const sink = new CanvasSink(video, { width: L, height: H, fit: 'contain', poolSize: 2 });

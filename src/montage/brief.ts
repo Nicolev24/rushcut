@@ -39,19 +39,19 @@ export const MODELES: ModeleBrief[] = [
 	{
 		id: 'vlog',
 		nom: 'Vlog voyage',
-		description: '16:9 · 7 min (jusqu’à 1 h 30) · chronologique · titres de lieux · musique calme',
+		description: 'Horizontal, dans l’ordre du voyage, noms des lieux. 7 min, réglable jusqu’à 1 h 30.',
 		brief: { format: '16:9', duree_cible: 420, rythme: 'calme', ambiance: 'douce', chronologique: true, titres_lieux: true, plateforme: 'youtube', look: 'voyage', musique: true }
 	},
 	{
 		id: 'reel',
 		nom: 'Reel / TikTok voyage',
-		description: '9:16 · 30-60 s · très dynamique · calé sur la musique',
+		description: 'Vertical, 45 s, rapide et calé sur la musique.',
 		brief: { format: '9:16', duree_cible: 45, rythme: 'dynamique', ambiance: 'energique', chronologique: false, titres_lieux: true, plateforme: 'instagram', look: 'cinematique', musique: true }
 	},
 	{
 		id: 'pro',
 		nom: 'Vidéo pro',
-		description: '9:16 ou 1:1 · 20-45 s · accroche forte · textes clairs · sous-titres',
+		description: 'Vertical, 35 s, accroche forte, ta voix au centre, sous-titres.',
 		brief: { format: '9:16', duree_cible: 35, rythme: 'equilibre', ambiance: 'pro', chronologique: false, titres_lieux: false, plateforme: 'linkedin', look: 'naturel', musique: true, sous_titres: true, garder_parole: true }
 	}
 ];

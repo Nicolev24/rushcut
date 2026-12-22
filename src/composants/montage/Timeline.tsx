@@ -41,6 +41,10 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 		...montage.sons.map((v) => v.debut + v.duree)
 	);
 	const demi = largeur / 2;
+	// Un film d'une heure a des milliers de blocs : on ne dessine que ceux autour de la tête de lecture
+	// (un écran de marge de chaque côté), et toujours celui qui est sélectionné.
+	const marge = (largeur * 1.5) / px;
+	const visible = (debut: number, duree: number, id = '') => (debut < temps + marge && debut + duree > temps - marge) || selection?.id === id;
 
 	useLayoutEffect(() => {
 		const el = boite.current;
@@ -74,7 +78,7 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 
 	// Zoom : pincer (tactile), Ctrl + molette, ou boutons
 	const pince = useRef<{ d: number; px: number } | null>(null);
-	const zoomer = (nouveau: number) => setPx(Math.max(6, Math.min(400, nouveau)));
+	const zoomer = (nouveau: number) => setPx(Math.max(Math.min(6, (largeur * 0.45) / fin), Math.min(400, nouveau)));
 	useEffect(() => {
 		const el = boite.current;
 		if (!el) return;
@@ -105,7 +109,7 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 			el.removeEventListener('touchend', finPince);
 			el.removeEventListener('wheel', molette);
 		};
-	}, [px]);
+	}, [px, largeur, fin]);
 
 	// Glisser une poignée ou un bloc
 	const glisse = useRef<{ x: number; action: (dt: number) => void } | null>(null);
@@ -170,8 +174,8 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 	};
 
 	const regle: ReactNode[] = [];
-	const pasRegle = px > 120 ? 1 : px > 40 ? 2 : px > 15 ? 5 : 10;
-	for (let s = 0; s <= fin + pasRegle; s += pasRegle)
+	const pasRegle = px > 120 ? 1 : px > 40 ? 2 : ([5, 10, 30, 60, 300, 600].find((x) => x * px > 60) ?? 1800);
+	for (let s = Math.max(0, Math.floor((temps - marge) / pasRegle) * pasRegle); s <= Math.min(fin + pasRegle, temps + marge); s += pasRegle)
 		regle.push(
 			<span key={s} className="absolute top-0 text-[10px] text-doux" style={{ left: demi + s * px }}>
 				<span className="block h-1.5 w-px bg-doux/60" />
@@ -195,7 +199,7 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 
 					{/* Superpositions (B-roll) : la piste n'apparaît que si elle sert */}
 					<div className="relative" style={{ height: montage.superpositions.length ? H_PISTE : 0 }}>
-						{montage.superpositions.map((s) => {
+						{montage.superpositions.filter((s) => visible(s.debut, (s.sortie - s.entree) / s.vitesse, s.id)).map((s) => {
 							const d = (s.sortie - s.entree) / s.vitesse;
 							const sel = estSel('superposition', s.id);
 							const r = rushes[s.rush_id];
@@ -209,7 +213,7 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 									onPointerMove={bouger}
 									onPointerUp={lacher}
 								>
-									<span className="m-1 inline-block rounded bg-black/60 px-1">Superposition</span>
+									<span className="m-1 inline-block rounded bg-black/60 px-1">{r?.metadonnees?.photo ? 'Photo' : 'Par-dessus'}</span>
 								</button>
 							);
 						})}
@@ -217,7 +221,7 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 
 					{/* Piste principale */}
 					<div className="relative" style={{ height: H_VIDEO }}>
-						{places.map((p) => {
+						{places.filter((p) => visible(p.debut, p.duree, p.clip.id)).map((p) => {
 							const c = p.clip;
 							const r = rushes[c.rush_id];
 							const dureeRush = r?.metadonnees?.duree ?? c.sortie;
@@ -256,7 +260,7 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 								+ Texte
 							</button>
 						)}
-						{montage.textes.map((t) => {
+						{montage.textes.filter((t) => visible(t.debut, t.duree, t.id)).map((t) => {
 							const sel = estSel('texte', t.id);
 							return (
 								<div
@@ -281,7 +285,7 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 
 					{/* Sous-titres */}
 					<div className={`relative ${montage.sous_titres.actif ? '' : 'opacity-40'}`} style={{ height: lignesSt.length ? H_PISTE : 0 }}>
-						{lignesSt.map((l) => {
+						{lignesSt.filter((l) => visible(l.debut, l.fin - l.debut, l.id)).map((l) => {
 							const sel = estSel('sous_titre', l.id);
 							return (
 								<button
@@ -355,6 +359,7 @@ export default function Timeline({ montage, rushes, nomsMusiques, temps, onScrub
 			</div>
 			<div className="absolute top-0 right-1 flex gap-1">
 				<button className="grid size-7 place-items-center rounded-md bg-surface-2 text-sm" onClick={() => zoomer(px * 0.7)} aria-label="Dézoomer">−</button>
+				<button className="grid h-7 place-items-center rounded-md bg-surface-2 px-2 text-xs" onClick={() => zoomer((largeur * 0.45) / fin)}>Tout voir</button>
 				<button className="grid size-7 place-items-center rounded-md bg-surface-2 text-sm" onClick={() => zoomer(px * 1.4)} aria-label="Zoomer">+</button>
 			</div>
 		</div>

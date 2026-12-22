@@ -1,7 +1,7 @@
 // « Tri des vidéos » : ce que l'IA a compris de chaque rush (qui parle, parole ou ambiance,
 // prise ratée), et un toucher pour corriger. Le montage suit ce tri.
 import { useEffect, useState } from 'react';
-import { api, appel, type Rush } from '../api';
+import { api, appel, type Rush, estPhotoRush } from '../api';
 import type { Generation } from './montage/Progression';
 
 type Type = NonNullable<Rush['tri']>;
@@ -19,7 +19,7 @@ export default function TriVideos({ projetId, rushes, onChange }: { projetId: st
 	const [gen, setGen] = useState<Generation | null>(null);
 	const [erreur, setErreur] = useState<string | null>(null);
 	const [local, setLocal] = useState<Record<string, Type | null>>({});
-	const prets = rushes.filter((r) => r.statut === 'pret');
+	const prets = rushes.filter((r) => r.statut === 'pret' && !estPhotoRush(r));
 	const sansFiche = prets.filter((r) => !r.fiche).length;
 	const enCours = gen && (gen.statut === 'attente' || gen.statut === 'en_cours');
 
@@ -68,16 +68,16 @@ export default function TriVideos({ projetId, rushes, onChange }: { projetId: st
 		<section className="mb-6 rounded-3xl bg-surface p-4">
 			<div className="flex flex-wrap items-center gap-3">
 				<div className="min-w-0 flex-1">
-					<h2 className="text-lg font-semibold">Tri des vidéos</h2>
+					<h2 className="text-lg font-semibold">Tri des vidéos <span className="text-sm font-normal text-doux">(facultatif)</span></h2>
 					<p className="text-sm text-doux">
 						{prets.some((r) => r.fiche?.choisie === false) && 'Les prises refaites sont comparées : une seule est gardée par scène (« ✓ »). Touche « Je parle » sur une prise écartée pour la garder à la place. '}
 						{sansFiche === prets.length
-							? 'L’IA regarde et écoute chaque vidéo : qui parle, ce qui est une explication, ce qui est une ambiance, les prises ratées.'
+							? 'Vérifie avant le montage ce que l’IA garde : où tu parles, les plans d’ambiance, les prises ratées. Sinon, elle le fait toute seule au moment du montage.'
 							: `🎤 ${compte('parole')} où tu parles · 🎵 ${compte('ambiance')} d’ambiance · ✕ ${compte('ratee') + compte('exclu')} écartée(s). Touche un choix pour corriger.`}
 					</p>
 				</div>
 				{(sansFiche > 0 || enCours) && (
-					<button className="bouton-principal whitespace-nowrap" onClick={analyser} disabled={!!enCours}>
+					<button className="bouton-secondaire whitespace-nowrap" onClick={analyser} disabled={!!enCours}>
 						{enCours ? 'Analyse en cours…' : sansFiche === prets.length ? 'Analyser et trier' : `Analyser ${sansFiche} nouvelle${sansFiche > 1 ? 's' : ''} vidéo${sansFiche > 1 ? 's' : ''}`}
 					</button>
 				)}
@@ -94,7 +94,9 @@ export default function TriVideos({ projetId, rushes, onChange }: { projetId: st
 			{(erreur || gen?.statut === 'erreur') && <p className="mt-3 rounded-2xl bg-erreur/10 px-3 py-2 text-sm text-erreur">{erreur ?? gen?.message ?? 'L’analyse a échoué. Réessaie.'}</p>}
 
 			{prets.some((r) => r.fiche) && (
-				<ul className="mt-4 space-y-2">
+				<details className="mt-4" open={prets.length <= 12}>
+					<summary className="cursor-pointer text-sm font-semibold text-doux">Voir vidéo par vidéo ({prets.length})</summary>
+				<ul className="mt-3 space-y-2">
 					{prets.map((r) => {
 						const actuel = local[r.id] ?? typeDe(r);
 						const corrige = (local[r.id] !== undefined ? local[r.id] !== (r.fiche?.type ?? null) : !!r.tri) && actuel !== r.fiche?.type;
@@ -136,6 +138,7 @@ export default function TriVideos({ projetId, rushes, onChange }: { projetId: st
 						);
 					})}
 				</ul>
+				</details>
 			)}
 		</section>
 	);

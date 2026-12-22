@@ -144,7 +144,9 @@ export default function PageProjet({ id }: { id: string }) {
 		...preps.filter((p) => !['fini', 'erreur', 'illisible'].includes(p.etat)).map((p) => p.rushId)
 	]);
 	const prets = rushes.filter((r) => r.statut === 'pret');
-	const dureeTotale = prets.reduce((s, r) => s + (r.metadonnees?.duree ?? 0), 0);
+	const videosPretes = prets.filter((r) => !estPhotoRush(r));
+	const nbPhotos = prets.length - videosPretes.length;
+	const dureeTotale = videosPretes.reduce((s, r) => s + (r.metadonnees?.duree ?? 0), 0);
 
 	return (
 		<main
@@ -172,8 +174,7 @@ export default function PageProjet({ id }: { id: string }) {
 						<Crayon className="size-4 shrink-0 text-doux" />
 					</h1>
 					<p className="text-sm text-doux">
-						{prets.length ? `${prets.length} rush${prets.length > 1 ? 'es' : ''} prêt${prets.length > 1 ? 's' : ''}` : 'Aucun rush prêt'}
-						{dureeTotale > 0 && ` · ${duree(dureeTotale)} de vidéo`}
+						{prets.length ? [videosPretes.length && `${videosPretes.length} vidéo${videosPretes.length > 1 ? 's' : ''} (${duree(dureeTotale)})`, nbPhotos && `${nbPhotos} photo${nbPhotos > 1 ? 's' : ''}`].filter(Boolean).join(' · ') : 'Commence par ajouter tes vidéos'}
 					</p>
 				</button>
 				<button className="bouton-icone shrink-0" onClick={() => setSupprimer(true)} aria-label="Supprimer le projet">
@@ -194,7 +195,7 @@ export default function PageProjet({ id }: { id: string }) {
 					</span>
 					<span className="min-w-0 flex-1">
 						<span className="block text-xl font-bold">Montage</span>
-						<span className="text-sm text-white/85">Brief → l’IA monte → tu retouches → export</span>
+						<span className="text-sm text-white/85">Décris ta vidéo, l’IA la monte, tu retouches, tu exportes</span>
 					</span>
 					<span className="text-3xl">›</span>
 				</button>
@@ -216,7 +217,7 @@ export default function PageProjet({ id }: { id: string }) {
 					}}
 				/>
 				<div className="flex flex-wrap items-center gap-2">
-					<button className="bouton-principal flex-1 whitespace-nowrap" onClick={() => choix.current?.click()}>
+					<button className={`${prets.length ? 'bouton-secondaire' : 'bouton-principal'} flex-1 whitespace-nowrap`} onClick={() => choix.current?.click()}>
 						<Envoyer /> Importer vidéos / photos
 					</button>
 					{dossierPossible && (
@@ -245,7 +246,8 @@ export default function PageProjet({ id }: { id: string }) {
 							</button>
 						)}
 					</div>
-					{preps.map((p) => (
+					{preps.length > 3 && <ResumeImport preps={preps} />}
+					{(preps.length > 3 ? preps.filter((p) => p.etat === 'erreur' || p.etat === 'illisible') : preps).map((p) => (
 						<LignePreparation key={p.idLocal} p={p} />
 					))}
 				</section>
@@ -272,7 +274,7 @@ export default function PageProjet({ id }: { id: string }) {
 			{rushes.length === 0 && envois.length === 0 && preps.length === 0 && projet && (
 				<div className="flex flex-col items-center gap-2 py-16 text-center text-doux">
 					<Film className="size-12" />
-					<p>Aucun rush pour l’instant.</p>
+					<p>Ajoute tes vidéos et tes photos : tu peux aussi les glisser ici.</p>
 				</div>
 			)}
 			<div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
@@ -319,7 +321,7 @@ export default function PageProjet({ id }: { id: string }) {
 			</Dialogue>
 
 			<Dialogue ouvert={supprimer} titre="Supprimer ce projet ?" onFermer={() => setSupprimer(false)}>
-				<p className="mb-5 text-doux">Tous ses rushes et fichiers seront effacés définitivement.</p>
+				<p className="mb-5 text-doux">Son montage et les copies en ligne seront effacés définitivement. Tes vidéos d’origine, sur ton appareil, ne sont pas touchées.</p>
 				<div className="flex gap-3">
 					<button className="bouton-secondaire flex-1" onClick={() => setSupprimer(false)}>
 						Annuler
@@ -336,7 +338,7 @@ export default function PageProjet({ id }: { id: string }) {
 function Barre({ valeur, couleur = 'bg-accent' }: { valeur: number; couleur?: string }) {
 	return (
 		<div className="h-2 overflow-hidden rounded-full bg-surface-2">
-			<div className={`h-full rounded-full transition-[width] duration-500 ${couleur}`} style={{ width: `${Math.round(valeur * 100)}%` }} />
+			<div className={`h-full rounded-full transition-[width] duration-300 ${couleur}`} style={{ width: `${Math.round(valeur * 100)}%` }} />
 		</div>
 	);
 }
@@ -351,6 +353,26 @@ const ETATS_PREP: Record<string, string> = {
 	erreur: 'Échec',
 	illisible: 'Illisible ici'
 };
+
+/** Beaucoup de fichiers (carte SD d'un voyage) : une seule carte, et seulement les échecs en détail. */
+function ResumeImport({ preps }: { preps: Preparation[] }) {
+	const finis = preps.filter((p) => p.etat === 'fini').length;
+	const rates = preps.filter((p) => p.etat === 'erreur' || p.etat === 'illisible').length;
+	const actif = preps.find((p) => !['fini', 'erreur', 'illisible', 'attente'].includes(p.etat));
+	const reste = preps.length - finis - rates;
+	return (
+		<div className="rounded-2xl bg-surface p-4">
+			<div className="mb-2 flex items-center justify-between gap-3">
+				<p className="font-medium">
+					{finis} sur {preps.length} prêts{reste === 0 && !rates ? ' ✓' : ''}
+				</p>
+				{rates > 0 && <span className="text-sm text-erreur">{rates} à revoir</span>}
+			</div>
+			<Barre valeur={(finis + rates + (actif?.progression ?? 0)) / preps.length} couleur={reste ? 'bg-accent' : 'bg-ok'} />
+			<p className="mt-2 truncate text-sm text-doux">{actif ? `En cours : ${actif.nom}. Garde l’app ouverte.` : reste ? 'Démarrage…' : rates ? 'Les fichiers à revoir sont juste en dessous.' : 'Tout est prêt : tu peux créer le montage.'}</p>
+		</div>
+	);
+}
 
 function LignePreparation({ p }: { p: Preparation }) {
 	const couleur = p.etat === 'erreur' || p.etat === 'illisible' ? 'bg-erreur' : p.etat === 'fini' ? 'bg-ok' : 'bg-accent';
@@ -536,7 +558,7 @@ function CarteRush({
 				)}
 				{pret && m && (
 					<p className="text-xs text-doux">
-						{m.largeur}×{m.hauteur} · {Math.round(m.fps)} i/s · {taille(r.taille)}
+						{m.largeur}×{m.hauteur} · {photo ? '' : `${Math.round(m.fps)} i/s · `}{taille(r.taille)}
 					</p>
 				)}
 			</div>
