@@ -280,8 +280,8 @@ def regarder(a):
 
 # ------------------------------------------------------------------ le montage
 
-CLES = {"montage": {"titre", "format", "ips", "hauteur", "plans", "musique", "sous_titres"},
-        "plan": {"source", "debut", "fin", "son", "zoom", "centre", "cadre", "pourquoi", "illustrations"},
+CLES = {"montage": {"titre", "format", "ips", "hauteur", "plans", "musique", "sous_titres", "voix_nettoyees", "voix_montees"},
+        "plan": {"question", "question_nl", "source", "debut", "fin", "son", "zoom", "centre", "cadre", "pourquoi", "illustrations"},
         "illustration": {"source", "debut", "a", "duree", "zoom", "centre", "cadre", "pourquoi"}}
 
 
@@ -304,6 +304,13 @@ def charger():
     m["cadence"] = CADENCES[m["ips"]]
     haut, _, bas = m["cadence"].partition("/"); m["ips"] = int(haut) / int(bas or 1)
     if not m.get("plans"): err.append("aucun plan")
+    for n, p in enumerate(m.get("plans") or []):  # écran de question : fond flou tiré de la réponse qui suit
+        if not p.get("question"): continue
+        suite = next((x for x in m["plans"][n + 1:] if x.get("source") in clips), None)
+        p.setdefault("fin", 2.4)
+        s = ecran_question(p["question"], p["fin"], m, dossier, clips, suite, p.get("question_nl"))
+        p.update(source=str(s), debut=0, son="coupe", cadre="remplir")
+        clips[str(s)] = {"nom": str(s), "cle": [s.stat().st_size, 0], "info": sonder(s), "phrases": [], "planches": []}
     pris = {}
     for n, p in enumerate(m.get("plans") or [], 1):
         ou = f"plan {n}"
@@ -348,6 +355,8 @@ def charger():
                     if min(b_, x["debut"] + x["duree"]) - max(a_, x["debut"]) > .15: err.append(f"{o2} : ces images sont déjà utilisées ({qui})")
                 pris.setdefault(x["source"], []).append((x["debut"], x["debut"] + x["duree"], o2))
         p["illustrations"].sort(key=lambda x: x.get("a", 0))
+    err += [f"voix_nettoyees : vidéo inconnue « {x} »" for x in m.get("voix_nettoyees", []) if x not in clips]
+    err += [f"voix_montees : vidéo inconnue « {x} »" for x in m.get("voix_montees", {}) if x not in clips]
     mus = m.get("musique")
     if mus:
         q = Path(mus.get("fichier", "")); q = q if q.is_absolute() else RACINE / q
@@ -358,7 +367,8 @@ def charger():
 
 
 def controler(a):
-    m, _, _, avis = charger()
+    m, _, clips, avis = charger()
+    if m["sous_titres"]["actifs"]: sous_titres_du_film(m, clips, *tailles(m, True))
     print(f"Montage correct : {len(m['plans'])} plans, {tc(sum(p['images'] for p in m['plans']) / m['ips'])}.")
     for x in avis: print("à regarder —", x)
 
@@ -375,15 +385,84 @@ def cadre_de(i, reglages, L, H):
     return reglages.get("cadre") or ("entier" if max(ratio / cible, cible / ratio) > 1.45 else "remplir")
 
 
+def carte(f, L, H) -> Path:
+    """Photo entière au milieu, coins arrondis, entourée d'elle-même très floue (cadre « carte »)."""
+    from PIL import ImageOps, ImageFilter
+    s = TRAVAIL / "cartes" / f"{f.stem[:40]}_{hashlib.sha1(f'{f}{f.stat().st_mtime}{L}x{H}'.encode()).hexdigest()[:8]}.png"
+    if s.exists(): return s
+    im = ImageOps.exif_transpose(Image.open(f)).convert("RGB")
+    fond = ImageOps.fit(im, (L, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(H / 28)).point(lambda v: int(v * .55))
+    k = min(L * .88 / im.width, H * .88 / im.height)
+    p = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+    masque = Image.new("L", (p.width * 4, p.height * 4), 0)
+    ImageDraw.Draw(masque).rounded_rectangle((0, 0, p.width * 4 - 1, p.height * 4 - 1), radius=round(H * .028) * 4, fill=255)
+    fond.paste(p, ((L - p.width) // 2, (H - p.height) // 2), masque.resize(p.size, Image.LANCZOS))
+    s.parent.mkdir(parents=True, exist_ok=True)
+    tmp = s.with_suffix(f".{os.getpid()}-{id(im)}.png"); fond.save(tmp); tmp.replace(s)
+    return s
+
+
+def ecran_question(texte, duree, m, dossier, clips, suite, traduction=None) -> Path:
+    """La question écrite, au centre, sur l'image floue et sombre de la réponse. Le texte arrive en douceur."""
+    from PIL import ImageOps, ImageFilter
+    L, H = tailles(m, True); ips = m["ips"]
+    marque = hashlib.sha1(json.dumps([texte, duree, L, H, ips, suite and [suite["source"], suite.get("debut", 0)], traduction, 2]).encode()).hexdigest()[:8]
+    nom = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", texte.lower()).encode("ascii", "ignore").decode()).strip("-")[:28]
+    s = TRAVAIL / "cartes" / f"question_{nom}_{marque}.mp4"
+    if s.exists(): return s
+    fond = image_a(dossier / suite["source"], clips[suite["source"]]["info"], suite.get("debut", 0), H) if suite else Image.new("RGB", (L, H), "#1a1026")
+    fond = ImageOps.fit(fond, (L, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(H / 26)).point(lambda v: int(v * .42))
+    fond = Image.blend(fond, Image.new("RGB", (L, H), "#1c0f33"), .35)
+    d = ImageDraw.Draw(fond)
+    calque = Image.new("RGBA", (L, H), (255, 255, 255, 0)); dc = ImageDraw.Draw(calque)
+    def couper(t, po):  # une ligne, ou deux lignes équilibrées
+        mots = re.sub(r" ([?!:;])", "\u00a0\\1", t).split(" ")
+        large = lambda l: max(d.textlength(x, font=po) for x in l)
+        if len(mots) == 1 or large([" ".join(mots)]) < L * .7: return [" ".join(mots)]
+        return min(([" ".join(mots[:k]), " ".join(mots[k:])] for k in range(1, len(mots))), key=large)
+    def ecrire_lignes(lignes, po, pas, y, couleur):
+        for k, x in enumerate(lignes): dc.text((L / 2, y + pas * k + pas / 2), x, font=po, fill=couleur, anchor="mm")
+    po, pas = police(round(H * .083)), round(H * .108)
+    lignes = couper(texte, po)
+    if traduction:  # une langue de chaque côté de la ligne violette, au centre exact de l'écran
+        yb, ecart = H // 2, round(H * .035)
+        ecrire_lignes(lignes, po, pas, yb - ecart - pas * len(lignes), "#ffffff")
+        p2 = police(round(H * .066))
+        ecrire_lignes(couper(traduction, p2), p2, round(H * .086), yb + ecart, "#d9c6ff")
+    else:
+        y0 = (H - pas * len(lignes)) // 2 + round(H * .02); yb = y0 - round(H * .05)
+        ecrire_lignes(lignes, po, pas, y0, "#ffffff")
+    alpha = calque.getchannel("A"); doux = lambda t: 1 - (1 - min(1, max(0, t))) ** 3
+    s.parent.mkdir(parents=True, exist_ok=True); tmp = s.with_suffix(f".{os.getpid()}.mp4")
+    p = subprocess.Popen([FF, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{L}x{H}", "-r", m["cadence"], "-i", "-",
+                          "-vf", "scale=out_color_matrix=bt709,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "12",
+                          "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", str(tmp)], stdin=subprocess.PIPE)
+    fixe = None
+    for n in range(math.ceil((duree + .5) * ips)):
+        t = n / ips
+        if fixe is None:
+            im = fond.copy(); a, b = doux(t / .45), doux((t - .1) / .5)
+            w = round(L * .055 * a); e = round(H * .0045)
+            if w > 1: ImageDraw.Draw(im).rounded_rectangle((L // 2 - w, yb - e, L // 2 + w, yb + e), radius=e, fill="#a56bff")
+            im.paste(calque.convert("RGB"), (0, round(H * .02 * (1 - b))), alpha.point(lambda v: int(v * b)))
+            brut = im.tobytes()
+            if t > .7: fixe = brut
+        p.stdin.write(fixe or brut)
+    p.stdin.close()
+    if p.wait(): raise Souci("L'écran de question n'a pas pu être fabriqué.")
+    tmp.replace(s); return s
+
+
 def fond_flou(L, H):
-    return (f"scale=32:32,gblur=sigma=5,scale={L}:{H}:flags=bicubic,gblur=sigma={H / 40:.1f},"
-            "colorchannelmixer=rr=.45:gg=.45:bb=.45")
+    return (f"scale={L // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={L // 4}:{H // 4},gblur=sigma={H / 112:.2f}:steps=3,"
+            f"scale={L}:{H}:flags=bicubic,colorchannelmixer=rr=.6:gg=.6:bb=.6")
 
 
 def fabriquer_image(f, i, debut, images, reglages, m, L, H, sortie, final):
     """Un morceau d'image, exactement « images » images. Une vidéo verticale dans un film horizontal
     (ou l'inverse) reste entière, sur un fond très flou et sombre, jamais étirée ni coupée."""
     cadre = cadre_de(i, reglages, L, H)
+    if cadre == "carte" and i["type"] == "photo": f = carte(f, L, H)
     z, (cx, cy) = max(1, float(reglages.get("zoom", 1))), reglages.get("centre", (.5, .5))
     base = f"[0:v]{sdr(i)}setpts=PTS-STARTPTS,fps={m['cadence']},setsar=1"
     if cadre == "entier":
@@ -398,8 +477,18 @@ def fabriquer_image(f, i, debut, images, reglages, m, L, H, sortie, final):
        "-crf", 12 if final else 20, "-bf", 0, "-video_track_timescale", 90000, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", sortie)
 
 
-def son_de(f, d, duree):
-    x = np.frombuffer(ff("-ss", f"{d:.3f}", "-t", f"{duree:.3f}", "-i", f, "-vn", "-ac", 2, "-ar", TAUX, "-f", "f32le", "-", binaire=True), np.float32).reshape(-1, 2).copy()
+# voix faible ou avec du souffle : graves inutiles et souffle réduits, mots faibles rapprochés des forts
+NETTOYER = "highpass=f=90,afftdn=nr=12:nf=-48,acompressor=threshold=0.02:ratio=2.5:attack=10:release=200,volume=10dB"
+
+
+def filtre_voix(m, source, d=0):
+    """Réglages de voix d'une vidéo lue à partir de « d ». voix_montees : {vidéo: [[début, fin, dB], …]} pour une personne loin du micro."""
+    l = [f"afftdn=nr=14:nf=-55:enable='between(t+{d:.3f},{a},{b})',volume={g}dB:enable='between(t+{d:.3f},{a},{b})'" for a, b, g in m.get("voix_montees", {}).get(source, [])]
+    return ",".join(l + ([NETTOYER] if source in m.get("voix_nettoyees", []) else [])) or None
+
+
+def son_de(f, d, duree, filtre=None):
+    x = np.frombuffer(ff("-ss", f"{d:.3f}", "-t", f"{duree:.3f}", "-i", f, "-vn", *(["-af", filtre] if filtre else []), "-ac", 2, "-ar", TAUX, "-f", "f32le", "-", binaire=True), np.float32).reshape(-1, 2).copy()
     n = round(duree * TAUX)
     return np.vstack([x, np.zeros((n - len(x), 2), np.float32)]) if len(x) < n else x[:n]
 
@@ -447,7 +536,7 @@ def fabriquer_son(m, dossier, clips, sortie):
         a = round(pos * TAUX / m["ips"]); b = min(N, round((pos + p["images"]) * TAUX / m["ips"]))
         c = clips[p["source"]]
         if p["son"] == "coupe" or not c["info"]["son"]: continue
-        x = son_de(dossier / p["source"], p["debut"], (b - a) / TAUX)
+        x = son_de(dossier / p["source"], p["debut"], (b - a) / TAUX, filtre_voix(m, p["source"], p["debut"]))
         cible = -20 if p["son"] == "voix" else -36
         x *= 10 ** (np.clip(cible - niveau(x), -15, 15) / 20)  # toutes les prises au même volume
         k = min(int(.02 * TAUX), len(x) // 2); r = np.linspace(0, 1, k)[:, None]  # pas de « clic » aux coupes
@@ -506,10 +595,10 @@ def corriger(mots, corrections):
 PETITS = set("le la les un une des du de d à au aux en dans pour par sur chez avec sans et ou mais que qui si je tu il elle on nous vous ils elles ce cette ces mon ma mes ton ta tes son sa ses notre nos votre vos est a ne se y plus très".split())
 
 
-def lignes_sous_titres(mots, maxi):
+def lignes_sous_titres(mots, maxi, fins={}):
     lignes, g = [], []
     def poser():
-        if g: lignes.append({"d": g[0]["d"], "f": g[-1]["f"], "t": " ".join(x["t"] for x in g)}); g.clear()
+        if g: lignes.append({"d": g[0]["d"], "f": g[-1]["f"], "t": " ".join(x["t"] for x in g), "plan": g[-1]["plan"]}); g.clear()
     for x in mots:
         if re.fullmatch(r"(euh+|heu+|hum+|hem+|mmh?)[.,…]*", x["t"].lower()): continue
         if g and (x["plan"] != g[-1]["plan"] or x["d"] - g[-1]["f"] > .6 or re.search(r"[.!?…]$", g[-1]["t"])): poser()
@@ -522,19 +611,43 @@ def lignes_sous_titres(mots, maxi):
     for k, l in enumerate(lignes):  # au moins 0,8 s à l'écran, sans empiéter sur la suivante
         suite = lignes[k + 1]["d"] - .04 if k + 1 < len(lignes) else l["f"] + 1
         l["f"] = max(l["d"] + .1, min(suite, max(l["f"] + .12, l["d"] + .8)))
+        l["f"] = max(l["d"] + .1, min(l["f"], fins.get(l["plan"], l["f"])))  # jamais sur un écran de question
+    return lignes
+
+
+def fins_avant_question(m):
+    return {n: (pos + p["images"]) / m["ips"] - .02 for n, p, pos in positions(m) if n < len(m["plans"]) and m["plans"][n].get("question")}
+
+
+def sous_titres_du_film(m, clips, L, H):
+    mots = corriger(mots_du_montage(m, clips), m["sous_titres"]["corrections"])
+    if not m["sous_titres"].get("bilingue"): return lignes_sous_titres(mots, 28 if H > L else 40, fins_avant_question(m))
+    lignes, k = [], 0  # bilingue : [[phrase dite, traduction], …] dans l'ordre du film ; l'heure vient des mots entendus
+    fins = {n: (pos + p["images"]) / m["ips"] - .02 for n, p, pos in positions(m)}
+    for dit, trad in m["sous_titres"]["bilingue"]:
+        cible, lu, k0 = norme(dit), "", k
+        while k < len(mots) and len(lu) < len(cible): lu += norme(mots[k]["t"]); k += 1
+        if lu != cible or mots[k0]["plan"] != mots[k - 1]["plan"]: raise Souci(f"Sous-titre bilingue mal calé : « {dit} », entendu « {' '.join(x['t'] for x in mots[k0:k])} »")
+        lignes.append({"d": mots[k0]["d"], "f": mots[k - 1]["f"], "t": dit, "nl": trad, "plan": mots[k0]["plan"]})
+    if k < len(mots): raise Souci("Paroles sans sous-titre bilingue : " + " ".join(x["t"] for x in mots[k:]))
+    for l, suite in zip(lignes, lignes[1:] + [None]):  # reste à l'écran jusqu'au suivant, sans déborder du plan
+        limite = suite["d"] - .04 if suite and suite["plan"] == l["plan"] else fins[l["plan"]]
+        l["f"] = min(limite, l["f"] + .7)
     return lignes
 
 
 def ecrire_ass(lignes, L, H, sortie):
     h = lambda t: f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
-    vertical = H > L
-    taille = round(L * .058) if vertical else round(H * .052)
+    vertical = H > L; deux = any(l.get("nl") for l in lignes)
+    taille = round(L * .058) if vertical else round(H * (.058 if deux else .052))
+    net = lambda t: re.sub(r"[{}\\\\]", "", t)
+    texte = lambda l: net(l["t"]) + (f"\\N{{\\fs{round(taille * .2)}}}\\h\\N{{\\fs{round(taille * .92)}\\c&HFFE0EA&}}" + net(l["nl"]) if l.get("nl") else "")
     marge = round(H * (.2 if vertical else .065))
     s = ("[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\nScaledBorderAndShadow: yes\n"
          f"PlayResX: {L}\nPlayResY: {H}\n\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,OutlineColour,BackColour,Bold,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV\n"
          f"Style: S,Inter,{taille},&H00FFFFFF,&H00141414,&H80000000,-1,1,{taille / 14:.1f},{taille / 28:.1f},2,{round(L * .07)},{round(L * .07)},{marge}\n\n"
          "[Events]\nFormat: Layer,Start,End,Style,Text\n")
-    s += "".join(f"Dialogue: 0,{h(l['d'])},{h(l['f'])},S,{re.sub(r'[{}\\\\]', '', l['t'])}\n" for l in lignes)
+    s += "".join(f"Dialogue: 0,{h(l['d'])},{h(l['f'])},S,{texte(l)}\n" for l in lignes)
     ecrire(sortie, s)
 
 
@@ -563,7 +676,7 @@ def monter(a):
             if fini % 10 == 0 or fini == len(taches): print(f"images : {fini}/{len(taches)}", flush=True)
     ecrire(tmp / "liste.txt", "".join(f"file '{k:05d}.mp4'\n" for k in range(len(taches))))
     print("son…", flush=True); fabriquer_son(m, dossier, clips, tmp / "son.wav")
-    lignes = lignes_sous_titres(corriger(mots_du_montage(m, clips), m["sous_titres"]["corrections"]), 28 if H > L else 40) if m["sous_titres"]["actifs"] else []
+    lignes = sous_titres_du_film(m, clips, L, H) if m["sous_titres"]["actifs"] else []
     vf = []
     if lignes:
         ecrire_ass(lignes, L, H, tmp / "st.ass"); shutil.copy(POLICE, tmp / POLICE.name)
@@ -611,11 +724,13 @@ def davinci(a):
     def fabriquer(cle):
         source, cadre, cx, cy, fond, duree = cle
         f, c = dossier / source, clips[source]; i = c["info"]
-        marque = hashlib.sha1(json.dumps([cle, c["cle"][:2], L, H, m["cadence"], [x["d"] for x in mots_de(c)], 2]).encode()).hexdigest()[:8]
+        propre = filtre_voix(m, source)
+        marque = hashlib.sha1(json.dumps([cle, c["cle"][:2], L, H, m["cadence"], [x["d"] for x in mots_de(c)], 2] + ([propre] if propre else [])).encode()).hexdigest()[:8]
         s = medias / f"{re.sub(r'[^A-Za-z0-9]+', '-', Path(source).stem).strip('-')[:40] or 'video'}{'_fond-flou' if fond else ''}_{marque}.mov"
         if s.exists(): return s
         print(f"copie pour DaVinci : {source}{' (fond flou)' if fond else ''}…", flush=True)
         tmp = s.with_suffix(".encours.mov")
+        if cadre == "carte" and i["type"] == "photo": f = carte(f, L, H)
         entree = ["-loop", 1, "-framerate", m["cadence"], "-t", duree, "-i", f] if i["type"] == "photo" else ["-i", f]
         if fond: v = fond_flou(L, H)
         elif cadre == "entier": v = f"scale={L}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos"
@@ -625,10 +740,10 @@ def davinci(a):
         if i["son"] and not fond:
             gain = 0
             if mots_de(c):  # toutes les voix au même volume
-                x = son_de(f, 0, duree)
+                x = son_de(f, 0, duree, propre)
                 dit = [x[int(w["d"] * TAUX):int(w["f"] * TAUX)] for w in mots_de(c)]
                 gain = float(np.clip(-18 - niveau(np.concatenate(dit)), -15, 15))
-            args += ["-map", "0:a:0", "-af", f"aresample={TAUX}:async=1:first_pts=0,volume={gain:.2f}dB,alimiter=limit=0.89:level=false", "-ac", 1, "-ar", TAUX, "-c:a", "pcm_s16le"]
+            args += ["-map", "0:a:0", "-af", f"aresample={TAUX}:async=1:first_pts=0,{propre + ',' if propre else ''}volume={gain:.2f}dB,alimiter=limit=0.89:level=false", "-ac", 1, "-ar", TAUX, "-c:a", "pcm_s16le"]
         ff(*args, tmp); tmp.replace(s)
         return s
 
@@ -720,10 +835,10 @@ def davinci(a):
     shutil.copy(TRAVAIL / "montage.json", RESULTAT / f"montage-davinci-{n}.montage.json")
     print(f"\nPour DaVinci : 3-resultat/montage-davinci-{n}.xml ({len(m['plans'])} plans, {tc(total / ips)}, {L}x{H}, {ips:.3f} images/s)")
     if m["sous_titres"]["actifs"]:
-        lignes = lignes_sous_titres(corriger(mots_du_montage(m, clips), m["sous_titres"]["corrections"]), 28 if H > L else 40)
+        lignes = sous_titres_du_film(m, clips, L, H)
         if lignes:
             h = lambda t: "{:02d}:{:02d}:{:02d},{:03d}".format(*(lambda q: (q // 3600000, q // 60000 % 60, q // 1000 % 60, q % 1000))(round(t * 1000)))
-            ecrire(RESULTAT / f"sous-titres-{n}.srt", "\n".join(f"{k}\n{h(l['d'])} --> {h(l['f'])}\n{l['t']}\n" for k, l in enumerate(lignes, 1)))
+            ecrire(RESULTAT / f"sous-titres-{n}.srt", "\n".join(f"{k}\n{h(l['d'])} --> {h(l['f'])}\n{l['t']}\n" + (f"{l['nl']}\n" if l.get("nl") else "") for k, l in enumerate(lignes, 1)))
             print(f"Sous-titres : 3-resultat/sous-titres-{n}.srt")
     print("Ne pas déplacer ni supprimer le dossier 3-resultat/medias-davinci : DaVinci lit les vidéos dedans.")
     for y in avis: print("à regarder —", y)
