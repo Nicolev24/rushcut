@@ -260,3 +260,9 @@
 - Sans l'abonnement Claude branché : montage par règles (pas de description des images, pas de chat ni de traduction).
 - Sur iPad, la préparation s'arrête si on quitte l'app ; elle reprend seule à la réouverture si la copie a eu le temps de se faire.
 - Vidéos à rechoisir seulement si l'appareil n'a pas eu la place de les garder, ou si Safari a effacé les fichiers de l'app.
+
+## Essai : kit monteur + DaVinci Resolve gratuit (décembre 2026)
+
+- [x] Outil de montage local, consignes pour Claude, export vers DaVinci (coupes modifiables) et sous-titres
+- [ ] Ouverture vérifiée dans le vrai DaVinci Resolve
+- [ ] Essai sur une vraie vidéo de 1 à 2 minutes, puis sur un vlog
