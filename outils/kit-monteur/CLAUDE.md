@@ -18,3 +18,5 @@ L'outil a besoin de `uv` (gratuit), qui installe tout le reste tout seul.
 2. S'il manque, explique-le en une phrase et demande l'accord. Windows : `winget install --id astral-sh.uv -e`. Mac : `curl -LsSf https://astral.sh/uv/install.sh | sh`.
 3. Si `uv` reste introuvable juste après, cherche-le (Windows : `%LOCALAPPDATA%\Microsoft\WinGet\Links\uv.exe` ; Mac : `~/.local/bin/uv`) et appelle-le par son chemin complet, ou demande de fermer puis rouvrir l'app Claude.
 4. Teste `uv run outils/monteur.py --help`. La première écoute télécharge environ 1,6 Go : préviens.
+5. Sous Windows, dans l'app Claude, si `uv` échoue sur son dossier Python ou son cache, règle ces deux variables à chaque lancement : `UV_PYTHON_INSTALL_DIR` = `%USERPROFILE%\.local\share\uv\python` et `UV_CACHE_DIR` = `%USERPROFILE%\.cache\uv` (chemins complets).
+6. Si la conversation s'est ouverte dans un autre dossier (par exemple `1-videos`), place-toi d'abord dans celui qui contient ce fichier.
