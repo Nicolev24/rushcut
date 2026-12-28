@@ -1,23 +1,26 @@
 # Monter comme un vrai monteur
 
 L'ordre compte : **comprendre, proposer, attendre l'accord, monter, revoir, livrer.**
-Les commandes se lancent depuis le dossier du kit (celui qui contient `videos`) et finissent **toujours** par `--projet "NOM"`, le nom exact de ta vidéo. Les longues se lancent en arrière-plan si possible.
-Ci-dessous, `2-travail` et `3-resultat` sont ceux de ta vidéo : `videos/NOM/2-travail` et `videos/NOM/3-resultat`.
+Les commandes se lancent depuis le dossier principal « Montages vidéo » (celui qui contient `_Outils de Claude`) et finissent **toujours** par `--projet "NOM"`, le nom exact de ta vidéo. Les longues se lancent en arrière-plan si possible.
+Ci-dessous : `TRAVAIL` = `_Outils de Claude/travail/NOM` (tes fichiers à toi, la personne n'a pas à les ouvrir) ; `DAVINCI` = `NOM/2 - Montage DaVinci`.
 
-**Le suivi** : lis `videos/NOM/suivi.md` en premier. À chaque étape franchie, mets à jour sa ligne « - Étape : » avec un de ces mots : à préparer, histoire proposée, montage en cours, à regarder dans DaVinci, corrections, terminé. Ajoute une ligne datée au Journal (décision, changement demandé, fichier livré). Une autre conversation doit pouvoir reprendre avec ce seul fichier.
+**Le suivi** : lis `TRAVAIL/suivi.md` en premier. À chaque étape franchie, mets à jour sa ligne « - Étape : » avec un de ces mots : à préparer, histoire proposée, montage en cours, à regarder dans DaVinci, corrections, terminé. Ajoute une ligne datée au Journal (décision, changement demandé, fichier livré). Une autre conversation doit pouvoir reprendre avec ce seul fichier.
 
-## 0. Créer le dossier de la vidéo (s'il n'existe pas)
-`uv run outils/monteur.py projets` montre les vidéos existantes. Sinon : `uv run outils/monteur.py nouveau "NOM" --videos "CHEMIN DES RUSHES"`. Les rushes ne sont ni copiés ni déplacés. Note dans `suivi.md` le but, le public, le format et la durée s'ils sont donnés.
+## 0. Retrouver le dossier de la vidéo
+La personne crée elle-même un sous-dossier dans « Montages vidéo », y met ses vidéos, photos et musique (en vrac ou dans `1 - Rushes`), puis te donne son nom.
+1. `uv run "_Outils de Claude/outils/monteur.py" projets` montre les vidéos en cours et les dossiers pas encore commencés. Le nom dit à l'oral peut être approximatif : prends le dossier qui correspond ; s'il y a un doute entre deux, demande.
+2. Pas encore commencé : `nouveau "NOM"`, avec le nom exact du dossier. L'outil y ajoute `2 - Montage DaVinci` et `3 - Vidéo finale` ; il ne déplace rien. Si le dossier n'existe pas, il le crée avec `1 - Rushes`, et tu dis où mettre les vidéos. Vidéos sur une carte SD ou un disque : `--videos "CHEMIN"`, rien n'est copié.
+3. Note dans `suivi.md` le but, le public, le format et la durée s'ils sont donnés.
 
 ## 1. Tout préparer
-`uv run outils/monteur.py preparer` (le dossier des rushes est déjà enregistré ; pour en changer : `--videos "CHEMIN"`). Autre langue : `--langue nl` ou `auto`.
-Tu obtiens `2-travail/inventaire.md` (tout ce qui est dit, avec les temps) et des planches d'images avec l'heure et les mots dits.
+`uv run "_Outils de Claude/outils/monteur.py" preparer` (le dossier des rushes est déjà enregistré ; pour en changer : `--videos "CHEMIN"`). Autre langue : `--langue nl` ou `auto`.
+Tu obtiens `TRAVAIL/inventaire.md` (tout ce qui est dit, avec les temps) et des planches d'images avec l'heure et les mots dits.
 
 ## 2. Comprendre AVANT de couper
 1. Lis `mes-preferences.md`, puis l'inventaire **en entier**.
 2. Ouvre **toutes** les planches, sans exception. Une vidéo sans parole se comprend uniquement par ses images.
 3. Quand deux prises se ressemblent, qu'un geste compte ou qu'une image est douteuse : `regarder "NOM" DEBUT FIN` (12 images serrées, le dessin du son et l'heure de chaque mot).
-4. Écris `2-travail/comprehension.md` :
+4. Écris `TRAVAIL/comprehension.md` :
    - de quoi parle la vidéo, pour qui, son but, **le message en une phrase** ;
    - une ligne par vidéo : ce qu'on y voit, ce qu'on y dit, son utilité (parole / ambiance / ratée / inutilisable) ;
    - les prises refaites : laquelle est la meilleure et pourquoi (complète, claire, bien jouée ; souvent la dernière) ;
@@ -28,7 +31,7 @@ Tu ne vois que des images fixes et du texte : si un mouvement, un ton de voix ou
 En quelques lignes simples : le message, l'histoire dans l'ordre (accroche → contenu → fin), la durée visée, ce que tu écartes et pourquoi. Pose au plus 3 questions, seulement si la réponse change le montage (format, durée, musique…).
 **Ne monte rien avant un « oui ».**
 
-## 4. Écrire `2-travail/montage.json`
+## 4. Écrire `TRAVAIL/montage.json`
 ```json
 {
   "titre": "Nom du film", "format": "16:9", "hauteur": 1080,
@@ -51,7 +54,7 @@ En quelques lignes simples : le message, l'histoire dans l'ordre (accroche → c
 - `"voix_nettoyees": ["interview.mp4"]` (au niveau du montage) : enlève le souffle et remonte une voix faible.
 - `"voix_montees": {"interview.mp4": [[3.2, 5.0, 8]]}` : remonte de 8 dB un passage où la personne est loin du micro.
 - Sous-titres en deux langues : `"sous_titres": {"actifs": true, "bilingue": [["phrase dite", "traduction"], …]}`. La liste couvre **toutes** les paroles gardées, dans l'ordre, phrase par phrase ; `controler` dit ce qui est mal calé.
-- Musique : seulement un fichier fourni par la personne (chemin complet). Sinon, pas de musique ; dis-le.
+- Musique : seulement un fichier fourni par la personne (son nom suffit s'il est avec les rushes). Sinon, pas de musique ; dis-le.
 
 ### Règles de coupe
 - **Voix** : commence 0,05 à 0,15 s avant le premier mot utile, finis 0,1 à 0,3 s après le dernier. Jamais dans un mot, ni au milieu d'une phrase.
@@ -66,25 +69,25 @@ En quelques lignes simples : le message, l'histoire dans l'ordre (accroche → c
 
 ## 5. Contrôler, monter l'aperçu, et le revoir
 1. `controler` : corrige toutes les erreurs signalées.
-2. `monter` : fabrique `2-travail/apercu.mp4`.
+2. `monter` : fabrique `DAVINCI/apercu.mp4`.
 3. `verifier` : réécoute le film et photographie chaque coupe. Lis le résultat et **ouvre toutes** les images `controle_*.jpg`.
 4. Cherche : mot coupé ou en trop, idée répétée, blanc, image noire, saut gênant, illustration sans rapport, sous-titre faux. Relis aussi la suite des phrases : l'histoire se comprend-elle sans avoir vu les rushes ?
 5. Corrige et recommence, **3 tours au maximum**. Ce qui reste douteux, dis-le avec le moment exact (« à 0:34 »).
 
 ## 6. Livrer pour DaVinci Resolve
-1. `davinci` : crée dans `3-resultat` le fichier `montage-davinci-N.xml`, les sous-titres `sous-titres-N.srt` et les copies lisibles par la version gratuite.
+1. `davinci` : crée dans `DAVINCI` le fichier `montage-davinci-N.xml`, les sous-titres `sous-titres-N.srt` et les copies lisibles par la version gratuite.
 2. Explique, dans cet ordre :
    - ouvrir DaVinci Resolve, créer un projet neuf et l'ouvrir, puis l'onglet **Edit** en bas ;
    - **File → Import → Timeline…**, choisir le fichier `.xml`, garder les options proposées, **OK** ;
    - **File → Import → Subtitle…**, choisir le `.srt` ; dans la Media Pool, clic droit dessus → **Insert Selected Subtitles to Timeline Using Timecode** ;
-   - retoucher librement, puis onglet **Deliver** pour exporter.
-3. Donne aussi le chemin de `2-travail/apercu.mp4` : c'est le modèle à comparer.
+   - retoucher librement, puis onglet **Deliver** pour exporter, dans `NOM/3 - Vidéo finale`.
+3. Donne aussi le chemin de `DAVINCI/apercu.mp4` : c'est le modèle à comparer.
 4. Pistes : V1 fonds flous, V2 plans, au-dessus les illustrations ; A1 la voix ; la musique est déjà baissée sous la voix.
 
 Si DaVinci affiche « Media Offline », un cadrage faux ou un décalage : demande une capture d'écran et la version de DaVinci, compare avec l'aperçu, puis corrige. Ne prétends pas que ça marche sans l'avoir vu.
 
 ## 7. Corrections ensuite
 - Demande de changement : modifie `montage.json`, refais les étapes 5 et 6 (un nouveau numéro est créé, l'ancien reste).
-- Si la personne a déjà retouché dans DaVinci, un nouveau fichier **ne contient pas ses retouches** : préviens-la avant. Pour repartir de sa version : clic droit sur la timeline → **Timelines → Export → AAF, XML…**, format FCP 7 XML, dans `2-travail` ; lis ce fichier.
+- Si la personne a déjà retouché dans DaVinci, un nouveau fichier **ne contient pas ses retouches** : préviens-la avant. Pour repartir de sa version : clic droit sur la timeline → **Timelines → Export → AAF, XML…**, format FCP 7 XML, dans `TRAVAIL` ; lis ce fichier.
 - Une remarque qui vaut pour toutes les vidéos va dans `mes-preferences.md` ; une remarque propre à celle-ci va dans `suivi.md`.
 - Quand la personne dit que c'est bon : étape « terminé ».

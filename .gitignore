@@ -6,4 +6,4 @@ dist
 __pycache__/
 
 # Kit monteur : vidéos et montages restent sur l ordinateur
-outils/kit-monteur/videos/
+outils/kit-monteur/travail/
