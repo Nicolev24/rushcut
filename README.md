@@ -124,3 +124,7 @@ le stockage R2 et ses tables sont créés automatiquement la première fois.
 - Chaîne IA sans abonnement (faux serveur, faux Claude, vraie transcription) : `node outils/banc-essai/chaine-ia.mjs`.
 - Essai complet de bout en bout : `node outils/essai-complet.mjs` (avec `wrangler dev` lancé) ou workflow « Essai complet » sur GitHub (voix de synthèse + vraie transcription + vrai rendu).
 - Licence Remotion : gratuite pour un particulier ou une entreprise de 3 personnes maximum.
+
+## Kit monteur (montage sur l'ordinateur, avec DaVinci Resolve gratuit)
+
+`outils/kit-monteur/` : un dossier à ouvrir dans l'app Claude sur l'ordinateur. Claude écoute et regarde les vidéos, propose l'histoire, monte, contrôle chaque coupe, puis prépare un fichier `.xml` et des sous-titres `.srt` à ouvrir dans DaVinci Resolve. Les vidéos restent sur l'ordinateur ; seuls le texte et des images sont lus par Claude. Essai automatique : `.github/workflows/kit-monteur.yml` (Windows et Mac).
