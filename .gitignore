@@ -6,7 +6,4 @@ dist
 __pycache__/
 
 # Kit monteur : vidéos et montages restent sur l ordinateur
-outils/kit-monteur/1-videos/*
-outils/kit-monteur/2-travail/*
-outils/kit-monteur/3-resultat/*
-!outils/kit-monteur/*/LISEZ-MOI.txt
+outils/kit-monteur/travail/
