@@ -1,15 +1,21 @@
 ---
-name: montage-davinci
-description: Monter une vidéo depuis un dossier de rushes - tout écouter et regarder, proposer l'histoire, monter, contrôler chaque coupe, puis préparer le projet pour DaVinci Resolve gratuit. À utiliser dès qu'on demande un montage, une vidéo, un vlog ou une correction de montage.
+name: monter-une-video
+description: Monter UNE vidéo dans sa propre conversation - tout écouter et regarder, proposer l'histoire, monter, contrôler chaque coupe, puis préparer le projet pour DaVinci Resolve gratuit. À utiliser pour tout montage ou correction dans ce dossier.
 ---
 
 # Monter comme un vrai monteur
 
 L'ordre compte : **comprendre, proposer, attendre l'accord, monter, revoir, livrer.**
-Les commandes se lancent depuis le dossier du kit. Les longues se lancent en arrière-plan si possible.
+Les commandes se lancent depuis le dossier du kit (celui qui contient `videos`) et finissent **toujours** par `--projet "NOM"`, le nom exact de ta vidéo. Les longues se lancent en arrière-plan si possible.
+Ci-dessous, `2-travail` et `3-resultat` sont ceux de ta vidéo : `videos/NOM/2-travail` et `videos/NOM/3-resultat`.
+
+**Le suivi** : lis `videos/NOM/suivi.md` en premier. À chaque étape franchie, mets à jour sa ligne « - Étape : » avec un de ces mots : à préparer, histoire proposée, montage en cours, à regarder dans DaVinci, corrections, terminé. Ajoute une ligne datée au Journal (décision, changement demandé, fichier livré). Une autre conversation doit pouvoir reprendre avec ce seul fichier.
+
+## 0. Créer le dossier de la vidéo (s'il n'existe pas)
+`uv run outils/monteur.py projets` montre les vidéos existantes. Sinon : `uv run outils/monteur.py nouveau "NOM" --videos "CHEMIN DES RUSHES"`. Les rushes ne sont ni copiés ni déplacés. Note dans `suivi.md` le but, le public, le format et la durée s'ils sont donnés.
 
 ## 1. Tout préparer
-`uv run outils/monteur.py preparer` (vidéos dans `1-videos`), ou `preparer --videos "CHEMIN"` pour un autre dossier (carte SD, disque…). Autre langue : `--langue nl` ou `auto`.
+`uv run outils/monteur.py preparer` (le dossier des rushes est déjà enregistré ; pour en changer : `--videos "CHEMIN"`). Autre langue : `--langue nl` ou `auto`.
 Tu obtiens `2-travail/inventaire.md` (tout ce qui est dit, avec les temps) et des planches d'images avec l'heure et les mots dits.
 
 ## 2. Comprendre AVANT de couper
@@ -45,8 +51,12 @@ En quelques lignes simples : le message, l'histoire dans l'ordre (accroche → c
 - `illustrations` : l'image change, **la voix continue**. `a` = secondes après le début du plan.
 - `zoom` (1.1 à 1.15 au plus) adoucit une coupe entre deux morceaux d'une même prise. `centre` : `[0.5, 0.4]` = milieu, un peu haut.
 - `cadre` : `entier` (fond flou) ou `remplir` ; choisi tout seul sinon.
-- Une photo n'a pas de `debut` ; donne `fin` = sa durée (3 à 4 s).
-- Musique : seulement un fichier fourni par la personne. Sinon, pas de musique ; dis-le.
+- Une photo n'a pas de `debut` ; donne `fin` = sa durée (3 à 4 s). `"cadre": "carte"` : photo entière au milieu, coins arrondis, entourée de flou.
+- Écran de question, à la place de la voix de la personne qui filme, juste avant la réponse : `{"question": "C'est quoi… ?", "fin": 2.4}`, sans `source`. `question_nl` ajoute la traduction dessous.
+- `"voix_nettoyees": ["interview.mp4"]` (au niveau du montage) : enlève le souffle et remonte une voix faible.
+- `"voix_montees": {"interview.mp4": [[3.2, 5.0, 8]]}` : remonte de 8 dB un passage où la personne est loin du micro.
+- Sous-titres en deux langues : `"sous_titres": {"actifs": true, "bilingue": [["phrase dite", "traduction"], …]}`. La liste couvre **toutes** les paroles gardées, dans l'ordre, phrase par phrase ; `controler` dit ce qui est mal calé.
+- Musique : seulement un fichier fourni par la personne (chemin complet). Sinon, pas de musique ; dis-le.
 
 ### Règles de coupe
 - **Voix** : commence 0,05 à 0,15 s avant le premier mot utile, finis 0,1 à 0,3 s après le dernier. Jamais dans un mot, ni au milieu d'une phrase.
@@ -81,4 +91,5 @@ Si DaVinci affiche « Media Offline », un cadrage faux ou un décalage : demand
 ## 7. Corrections ensuite
 - Demande de changement : modifie `montage.json`, refais les étapes 5 et 6 (un nouveau numéro est créé, l'ancien reste).
 - Si la personne a déjà retouché dans DaVinci, un nouveau fichier **ne contient pas ses retouches** : préviens-la avant. Pour repartir de sa version : clic droit sur la timeline → **Timelines → Export → AAF, XML…**, format FCP 7 XML, dans `2-travail` ; lis ce fichier.
-- Ajoute la leçon dans `mes-preferences.md`.
+- Une remarque qui vaut pour toutes les vidéos va dans `mes-preferences.md` ; une remarque propre à celle-ci va dans `suivi.md`.
+- Quand la personne dit que c'est bon : étape « terminé ».

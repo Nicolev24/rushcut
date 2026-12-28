@@ -25,7 +25,9 @@ jobs:
         run: |
           B=https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx
           curl -sfL -o v.onnx $B && curl -sfL -o v.onnx.json $B.json
-          echo "Aujourd'hui, je vous montre comment préparer l'appareil. La lumière du matin change tout." | uv run --no-project --python 3.12 --with piper-tts piper -m v.onnx -f voix.wav
+          dire() { echo "$2" | uv run --no-project --python 3.12 --with piper-tts piper -m v.onnx -f "$1"; }
+          dire voix1.wav "Aujourd'hui, je vous montre comment préparer l'appareil. La lumière du matin change tout."
+          dire voix2.wav "Bienvenue dans notre cuisine. Ce soir, nous préparons une tarte aux pommes pour toute la famille."
       - name: Essai complet
         shell: bash
-        run: uv run --no-project --python 3.12 --with imageio-ffmpeg python outils/essai-kit-monteur.py voix.wav
+        run: uv run --no-project --python 3.12 --with imageio-ffmpeg python outils/essai-kit-monteur.py voix1.wav voix2.wav

@@ -10,6 +10,10 @@
   uv run outils/monteur.py monter [--final]                 fabrique l'aperçu (ou la version finale)
   uv run outils/monteur.py verifier [--final]               contrôle la vidéo fabriquée, coupe par coupe
   uv run outils/monteur.py davinci                          prépare le montage à ouvrir dans DaVinci Resolve
+
+  uv run outils/monteur.py nouveau "NOM" [--videos DOSSIER] crée le dossier d'une nouvelle vidéo
+  uv run outils/monteur.py projets                          liste les vidéos et leur étape
+Toutes les autres commandes demandent --projet "NOM".
 """
 import argparse, concurrent.futures as cf, difflib, hashlib, json, math, os, re, shutil, subprocess, sys, unicodedata
 from xml.sax.saxutils import escape
@@ -25,7 +29,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 RACINE = Path(__file__).resolve().parent.parent
-TRAVAIL, RESULTAT = RACINE / "2-travail", RACINE / "3-resultat"
+VIDEOTHEQUE = RACINE / "videos"  # un dossier par vidéo à monter
+PROJET, TRAVAIL, RESULTAT = RACINE, RACINE / "2-travail", RACINE / "3-resultat"  # fixés par choisir()
 POLICE = RACINE / "outils" / "police" / "Inter-Bold.ttf"
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 VIDEOS = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".m2ts", ".webm"}
@@ -195,13 +200,52 @@ def planches_de(f: Path, i: dict, mots: list, base: str) -> list:
     return noms
 
 
+# ------------------------------------------------------------------ une vidéo = un dossier
+
+def ici(f): return f.relative_to(RACINE).as_posix()
+
+
+def choisir(nom):
+    """Travaille dans le dossier de CETTE vidéo : deux montages ne se mélangent jamais."""
+    global PROJET, TRAVAIL, RESULTAT
+    noms = [d.name for d in liste()]
+    if not nom: raise Souci("Précise la vidéo avec --projet NOM. Vidéos : " + (", ".join(noms) or "aucune, commence par « nouveau NOM »"))
+    if nom not in noms: raise Souci(f"Vidéo « {nom} » inconnue. Vidéos : " + (", ".join(noms) or "aucune"))
+    PROJET = VIDEOTHEQUE / nom
+    TRAVAIL, RESULTAT = PROJET / "2-travail", PROJET / "3-resultat"
+
+
+def liste(): return sorted((d for d in VIDEOTHEQUE.glob("*") if (d / "suivi.md").exists()), key=lambda d: d.name) if VIDEOTHEQUE.exists() else []
+
+
+def nouveau(a):
+    nom = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", a.nom); nom = re.sub(r"\s+", " ", nom).strip(" .")[:50].strip(" .")
+    if not nom or nom.startswith("-") or re.fullmatch(r"(?i)con|prn|aux|nul|com\d|lpt\d", nom): raise Souci("Choisis un autre nom pour cette vidéo.")
+    d = VIDEOTHEQUE / nom
+    if d.exists() or nom.lower() in [x.name.lower() for x in liste()]: raise Souci(f"Une vidéo « {nom} » existe déjà : choisis un autre nom.")
+    rushes = Path(a.videos).expanduser().resolve() if a.videos else d / "1-videos"
+    if a.videos and not rushes.is_dir(): raise Souci(f"Dossier introuvable : {rushes}")
+    for x in ("1-videos", "2-travail", "3-resultat"): (d / x).mkdir(parents=True)
+    ecrire(d / "2-travail" / "source.json", {"dossier": str(rushes)})
+    ecrire(d / "suivi.md", f"# {nom}\n\n- Étape : à préparer\n- Vidéos d'origine : {rushes}\n- But, public, durée, format : à demander\n\n## Journal\n")
+    print(f"Vidéo créée : videos/{nom}\nVidéos d'origine : {rushes}\nÀ ajouter à chaque commande : --projet \"{nom}\"")
+
+
+def projets(a):
+    for d in liste():
+        t = (d / "suivi.md").read_text(encoding="utf-8"); e = re.search(r"^- Étape : (.+)$", t, re.M)
+        n = len(list((d / "3-resultat").glob("montage-davinci-*.xml")))
+        print(f"- {d.name} : {e[1].strip() if e else '?'}" + (f" ({n} montage{'s' if n > 1 else ''} pour DaVinci)" if n else ""))
+    if not liste(): print("Aucune vidéo dans « videos » pour l'instant.")
+
+
 # ------------------------------------------------------------------ préparer
 
 def preparer(a):
     memo = TRAVAIL / "source.json"
     if a.videos: dossier = Path(a.videos).expanduser().resolve()
     elif memo.exists(): dossier = Path(lire(memo)["dossier"])
-    else: dossier = RACINE / "1-videos"
+    else: dossier = PROJET / "1-videos"
     if not dossier.is_dir(): raise Souci(f"Dossier introuvable : {dossier}")
     fichiers = sorted(f for f in dossier.rglob("*") if f.is_file() and f.suffix.lower() in VIDEOS | PHOTOS and not f.name.startswith("."))
     if not fichiers: raise Souci(f"Aucune vidéo dans {dossier}")
@@ -236,7 +280,7 @@ def preparer(a):
         if not c["phrases"]: L.append("- _(aucune parole comprise)_")
         L.append("")
     ecrire(TRAVAIL / "inventaire.md", "\n".join(L))
-    print(f"\nPrêt : 2-travail/inventaire.md et {sum(len(c['planches']) for c in clips)} planche(s) à regarder.")
+    print(f"\nPrêt : {ici(TRAVAIL)}/inventaire.md et {sum(len(c['planches']) for c in clips)} planche(s) à regarder.")
 
 
 def contexte():
@@ -248,7 +292,7 @@ def regarder(a):
     dossier, clips = contexte()
     if a.video in clips: f, i, mots = dossier / a.video, clips[a.video]["info"], mots_de(clips[a.video])
     else:
-        f = (RACINE / a.video)
+        f = next((d / a.video for d in (PROJET, RACINE) if (d / a.video).is_file()), RACINE / a.video)
         if not f.exists(): raise Souci(f"Vidéo inconnue : {a.video}. Noms possibles : {', '.join(clips)}")
         i, mots = sonder(f), []
     d, fin = max(0, a.debut), min(a.fin, i["duree"])
@@ -288,7 +332,7 @@ CLES = {"montage": {"titre", "format", "ips", "hauteur", "plans", "musique", "so
 def charger():
     dossier, clips = contexte()
     f = TRAVAIL / "montage.json"
-    if not f.exists(): raise Souci("2-travail/montage.json n'existe pas encore.")
+    if not f.exists(): raise Souci(f"{ici(TRAVAIL)}/montage.json n'existe pas encore.")
     try: m = lire(f)
     except json.JSONDecodeError as e: raise Souci(f"montage.json est mal écrit : ligne {e.lineno}, {e.msg}")
     err, avis = [], []
@@ -359,7 +403,7 @@ def charger():
     err += [f"voix_montees : vidéo inconnue « {x} »" for x in m.get("voix_montees", {}) if x not in clips]
     mus = m.get("musique")
     if mus:
-        q = Path(mus.get("fichier", "")); q = q if q.is_absolute() else RACINE / q
+        q = Path(mus.get("fichier", "")); q = q if q.is_absolute() else next((d / q for d in (PROJET, RACINE) if (d / q).is_file()), RACINE / q)
         if not q.is_file(): err.append(f"musique introuvable : {mus.get('fichier')}")
         mus["chemin"] = str(q)
     if err: raise Souci("Le montage a des erreurs à corriger :\n- " + "\n- ".join(err))
@@ -833,14 +877,14 @@ def davinci(a):
          f"<audio><numOutputChannels>2</numOutputChannels><format><samplecharacteristics><depth>16</depth><samplerate>{TAUX}</samplerate></samplecharacteristics></format>{pistes_a}</audio></media>{reperes}</sequence></xmeml>\n")
     ecrire(RESULTAT / f"montage-davinci-{n}.xml", x)
     shutil.copy(TRAVAIL / "montage.json", RESULTAT / f"montage-davinci-{n}.montage.json")
-    print(f"\nPour DaVinci : 3-resultat/montage-davinci-{n}.xml ({len(m['plans'])} plans, {tc(total / ips)}, {L}x{H}, {ips:.3f} images/s)")
+    print(f"\nPour DaVinci : {ici(RESULTAT)}/montage-davinci-{n}.xml ({len(m['plans'])} plans, {tc(total / ips)}, {L}x{H}, {ips:.3f} images/s)")
     if m["sous_titres"]["actifs"]:
         lignes = sous_titres_du_film(m, clips, L, H)
         if lignes:
             h = lambda t: "{:02d}:{:02d}:{:02d},{:03d}".format(*(lambda q: (q // 3600000, q // 60000 % 60, q // 1000 % 60, q % 1000))(round(t * 1000)))
             ecrire(RESULTAT / f"sous-titres-{n}.srt", "\n".join(f"{k}\n{h(l['d'])} --> {h(l['f'])}\n{l['t']}\n" + (f"{l['nl']}\n" if l.get("nl") else "") for k, l in enumerate(lignes, 1)))
-            print(f"Sous-titres : 3-resultat/sous-titres-{n}.srt")
-    print("Ne pas déplacer ni supprimer le dossier 3-resultat/medias-davinci : DaVinci lit les vidéos dedans.")
+            print(f"Sous-titres : {ici(RESULTAT)}/sous-titres-{n}.srt")
+    print(f"Ne pas déplacer ni supprimer le dossier {ici(RESULTAT)}/medias-davinci : DaVinci lit les vidéos dedans.")
     for y in avis: print("à regarder —", y)
 
 
@@ -902,8 +946,13 @@ def main():
     x = s.add_parser("monter"); x.add_argument("--final", action="store_true"); x.set_defaults(f=monter)
     x = s.add_parser("verifier"); x.add_argument("--final", action="store_true"); x.add_argument("--langue", default="fr"); x.set_defaults(f=verifier)
     x = s.add_parser("davinci"); x.set_defaults(f=davinci)
+    for x in s.choices.values(): x.add_argument("--projet", help="nom de la vidéo (voir « projets »)")
+    x = s.add_parser("nouveau"); x.add_argument("nom"); x.add_argument("--videos"); x.set_defaults(f=nouveau)
+    x = s.add_parser("projets"); x.set_defaults(f=projets)
     a = p.parse_args()
-    try: a.f(a)
+    try:
+        if a.f not in (nouveau, projets): choisir(a.projet)
+        a.f(a)
     except Souci as e: print(f"⚠ {e}"); sys.exit(1)
 
 

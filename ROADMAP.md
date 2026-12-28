@@ -264,5 +264,6 @@
 ## Essai : kit monteur + DaVinci Resolve gratuit (décembre 2026)
 
 - [x] Outil de montage local, consignes pour Claude, export vers DaVinci (coupes modifiables) et sous-titres
-- [ ] Ouverture vérifiée dans le vrai DaVinci Resolve
-- [ ] Essai sur une vraie vidéo de 1 à 2 minutes, puis sur un vlog
+- [x] Premier vrai montage réussi (décembre 2026)
+- [x] Plusieurs vidéos : un dossier et une conversation par montage, préférences communes
+- [ ] Essai sur un vlog

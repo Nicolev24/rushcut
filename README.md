@@ -127,4 +127,4 @@ le stockage R2 et ses tables sont créés automatiquement la première fois.
 
 ## Kit monteur (montage sur l'ordinateur, avec DaVinci Resolve gratuit)
 
-`outils/kit-monteur/` : un dossier à ouvrir dans l'app Claude sur l'ordinateur. Claude écoute et regarde les vidéos, propose l'histoire, monte, contrôle chaque coupe, puis prépare un fichier `.xml` et des sous-titres `.srt` à ouvrir dans DaVinci Resolve. Les vidéos restent sur l'ordinateur ; seuls le texte et des images sont lus par Claude. Essai automatique : `.github/workflows/kit-monteur.yml` (Windows et Mac).
+`outils/kit-monteur/` : un dossier à ouvrir dans l'app Claude sur l'ordinateur. Claude écoute et regarde les vidéos, propose l'histoire, monte, contrôle chaque coupe, puis prépare un fichier `.xml` et des sous-titres `.srt` à ouvrir dans DaVinci Resolve. Chaque vidéo a son dossier (`videos/NOM/`) et sa conversation ; les préférences de montage sont communes. Les vidéos restent sur l'ordinateur ; seuls le texte et des images sont lus par Claude. Essai automatique : `.github/workflows/kit-monteur.yml` (Windows et Mac).
