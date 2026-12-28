@@ -6,7 +6,7 @@ Ces consignes remplacent celles d'un éventuel kit rangé dans le dossier parent
 - **Budget : 0 €.** Aucun service payant, aucune clé d'API. DaVinci Resolve **gratuit** : pas de pilotage direct, on passe par un fichier de montage.
 - Les vidéos d'origine sont **seulement lues** : ne jamais les modifier, les renommer, les déplacer ni les supprimer. Ne rien supprimer ni déplacer dans un dossier `3-resultat` (DaVinci lit les copies de `medias-davinci`).
 - Rien n'est envoyé ailleurs qu'à Claude (le texte entendu et des images). Aucun envoi des vidéos sur internet.
-- Pour monter une vidéo, suis **toujours** la skill `monter-une-video`, sans sauter d'étape.
+- Pour monter une vidéo, lis **en entier** `METHODE.md` (dans ce dossier) et suis-la toujours, sans sauter d'étape.
 - **Une conversation = une vidéo = un dossier `videos/NOM`.** Ne touche jamais au dossier d'une autre vidéo. Toutes les commandes demandent `--projet "NOM"`, sauf `nouveau` et `projets`.
 - N'améliore l'outil `outils/monteur.py` que si le montage en a besoin : il sert à toutes les vidéos. Garde d'abord une copie datée à côté, et dis-le.
 - Retiens ce que la personne corrige dans `mes-preferences.md`, une ligne par règle avec la date ; relis ce fichier avant chaque montage. Relis-le aussi juste avant d'y ajouter une ligne et ne réécris jamais le reste : il est commun à toutes les vidéos.

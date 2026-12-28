@@ -1,8 +1,3 @@
----
-name: monter-une-video
-description: Monter UNE vidéo dans sa propre conversation - tout écouter et regarder, proposer l'histoire, monter, contrôler chaque coupe, puis préparer le projet pour DaVinci Resolve gratuit. À utiliser pour tout montage ou correction dans ce dossier.
----
-
 # Monter comme un vrai monteur
 
 L'ordre compte : **comprendre, proposer, attendre l'accord, monter, revoir, livrer.**

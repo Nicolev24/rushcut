@@ -1,6 +1,6 @@
 """Essai complet du kit monteur sur deux fausses vidéos menées en parallèle (Windows, Mac, Linux) : écoute,
 montage, contrôle, fichier pour DaVinci, et rien qui passe d'une vidéo à l'autre.
-Usage : uv run --with imageio-ffmpeg python essai-kit-monteur.py voix1.wav voix2.wav"""
+Usage : uv run --with imageio-ffmpeg python essai-kit-monteur.py voix1.wav voix2.wav [DOSSIER DU KIT]"""
 import json, re, shutil, subprocess, sys, tempfile, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -11,7 +11,8 @@ FF = imageio_ffmpeg.get_ffmpeg_exe()
 voix = [Path(x).resolve() for x in sys.argv[1:3]]
 tout = Path(tempfile.mkdtemp())
 base = tout / "Kit d'essai é"
-shutil.copytree(Path(__file__).parent / "kit-monteur", base, ignore=shutil.ignore_patterns("videos", "__pycache__"))
+kit_source = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else Path(__file__).parent / "kit-monteur"
+shutil.copytree(kit_source, base, ignore=shutil.ignore_patterns("videos", "__pycache__"))
 NOMS = ["Atelier d'été", "Tarte aux pommes"]
 
 
